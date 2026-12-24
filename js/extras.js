@@ -53,7 +53,7 @@ $('workspace').before(h('div', { className: 'find-bar' }, [blockFind, found]));
 function buildIndex() { // read the words on every block in the side menu
 var hidden = new Blockly.Workspace();
 index = [];
-PatangBlocks.toolbox().contents.forEach(function (cat) {
+SupertechBlocks.toolbox().contents.forEach(function (cat) {
     (cat.contents || []).forEach(function (item) {
     var state = JSON.parse(JSON.stringify(item)); delete state.kind;
     var b = Blockly.serialization.blocks.append(state, hidden), more = [cat.name, blockWords[item.type] || ''];
@@ -166,7 +166,7 @@ return m;
 }
 addEventListener('message', function (e) {
 var frame = $('phone-screen').querySelector('iframe');
-if (!frame || e.source !== frame.contentWindow || !e.data || e.data.patang !== 'error') return;
+if (!frame || e.source !== frame.contentWindow || !e.data || e.data.Supertech !== 'error') return;
 var text = explain(String(e.data.message)), id = e.data.block;
 setTimeout(function () { // after builder.js has shown the plain message
     $('run-error').textContent = text;
@@ -191,7 +191,7 @@ function count() { startParts = Builder.project().parts.length; startBlocks = Bu
 function showTip(n) {
 document.querySelectorAll('.look').forEach(function (e) { e.classList.remove('look'); });
 guideStep = n; card.hidden = n < 0;
-if (n < 0) { try { localStorage.setItem('patang-guide', 'done'); } catch (e) { /* not saved */ } return; }
+if (n < 0) { try { localStorage.setItem('Supertech-guide', 'done'); } catch (e) { /* not saved */ } return; }
 var target = tips[n][2](); if (target) target.classList.add('look');
 card.replaceChildren(h('h3', { textContent: tips[n][0] }), h('p', { textContent: tips[n][1] }),
     h('div', { className: 'acts' }, [h('button', { className: 'btn', textContent: n === 3 ? 'Done' : 'Skip the guide', onclick: function () { showTip(-1); } })]));
@@ -203,7 +203,7 @@ else if (guideStep === 1 && Builder.ws().getAllBlocks(false).length >= startBloc
 }
 function openedProject(p) {
 if (guideStep >= 0) { showTip(-1); return; }
-var seen = true; try { seen = localStorage.getItem('patang-guide'); } catch (e) { /* treat as seen */ }
+var seen = true; try { seen = localStorage.getItem('Supertech-guide'); } catch (e) { /* treat as seen */ }
 if (!seen && !p.parts.length) { count(); showTip(0); }
 }
 
@@ -241,7 +241,7 @@ topics.forEach(function (t, i) { tabs.append(h('button', { textContent: t[0], on
 
 function openHelp() {
 dialog.showModal();
-if (!helpWs) helpWs = Blockly.inject(area, { readOnly: true, sounds: false, theme: PatangBlocks.theme, media: 'vendor/blockly/media/', renderer: 'thrasos', move: { scrollbars: true, drag: true, wheel: false }, zoom: { startScale: 0.85 } });
+if (!helpWs) helpWs = Blockly.inject(area, { readOnly: true, sounds: false, theme: SupertechBlocks.theme, media: 'vendor/blockly/media/', renderer: 'thrasos', move: { scrollbars: true, drag: true, wheel: false }, zoom: { startScale: 0.85 } });
 showTopic(topic);
 }
 function showTopic(i) {
@@ -249,9 +249,9 @@ topic = i; words.textContent = topics[i][1];
 [].forEach.call(tabs.children, function (b, n) { b.setAttribute('aria-pressed', n === i); });
 var demo = { screens: [{ id: 'home', name: 'Home' }], parts: [newPart('Button', 'b', 'Button1'), newPart('Label', 'l', 'Label1')] };
 helpWs.clear();
-PatangBlocks.use(demo); // the example shows its own Button1 and Label1
+SupertechBlocks.use(demo); // the example shows its own Button1 and Label1
 try { Blockly.serialization.blocks.append(Object.assign(topics[i][2]({ Button: 'b', Label: 'l' }), { x: 16, y: 16 }), helpWs); }
-finally { PatangBlocks.use(Builder.project()); }
+finally { SupertechBlocks.use(Builder.project()); }
 Blockly.svgResize(helpWs);
 }
 function useExample() {
