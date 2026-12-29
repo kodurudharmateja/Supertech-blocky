@@ -9,8 +9,13 @@
   var B = function (key, label, value) { return { key: key, label: label, kind: 'bool', value: value }; };
   var C = function (key, label, value) { return { key: key, label: label, kind: 'color', value: value }; };
 
-  // For every part you can see
+  // For every part you can see. `only` says when the inspector shows a setting (see builder.js).
+  var hide = function (def, only) { def.only = only; return def; };
   var everyone = [
+    hide(N('wide', 'Width in pixels', 120), 'px'),
+    hide(N('left', 'Distance from left', 0), 'AbsoluteArrangement'), hide(N('top', 'Distance from top', 0), 'AbsoluteArrangement'),
+    hide(Object.assign(N('column', 'In column', 1), { blocks: false }), 'TableArrangement'),
+    hide(Object.assign(N('row', 'In row', 1), { blocks: false }), 'TableArrangement'),
     B('enabled', 'Can be used', true), N('opacity', 'Opacity (0 to 100)', 100), N('corner', 'Corner roundness', 10),
     N('border', 'Border thickness', 0), C('borderColor', 'Border colour', '#1b1b3a'),
     N('above', 'Space above', 0), N('inside', 'Space inside', 0), N('tilt', 'Tilt in degrees', 0), B('shadow', 'Shadow', false)
@@ -48,6 +53,7 @@
       if (!Object.prototype.hasOwnProperty.call(PARTS, part.type)) return part;
       var full = newPart(part.type, part.id, part.name, part.props);
       full.screen = part.screen;
+      if (part.parent) full.parent = part.parent;
       return full;
     });
     return out;

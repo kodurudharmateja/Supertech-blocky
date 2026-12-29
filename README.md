@@ -40,6 +40,13 @@ To put it online, upload the whole folder to any static host (GitHub Pages, Netl
 
 The palette button, inspector and blocks appear by themselves.
 
+## Layout boxes
+
+- The six layout parts are `HorizontalArrangement`, `VerticalArrangement`, `HorizontalScrollArrangement`, `VerticalScrollArrangement`, `TableArrangement` and `AbsoluteArrangement`. They have `box: true` in `js/components.js`.
+- `project.parts` is still one flat list. A part inside a box has `parent` set to the box's id. Boxes can go inside boxes.
+- A part's place in a table is in its `row` and `column` settings. Its place in an absolute box is in `left` and `top`.
+- `box()` in `js/runtime.js` draws all six. A new part that holds other parts, such as a map with markers, can use the same `box: { add, place }` idea.
+
 ## Screens and newer parts
 
 - A project has a list of `screens`. Every part has a `screen` id. Old projects are upgraded by `upgradeProject` in `js/components.js`.

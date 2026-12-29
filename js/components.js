@@ -8,8 +8,21 @@
  * `hidden` props can be read by blocks but are not shown in the inspector.
  */
 (function () {
-  var width = { key: 'width', label: 'Width', kind: 'choice', value: 'full', options: [['Full row', 'full'], ['Half row', 'half']], blocks: false };
+  var width = { key: 'width', label: 'Width', kind: 'choice', value: 'full', options: [['Full row', 'full'], ['Half row', 'half'], ['Fit to content', 'auto'], ['Exact size', 'px']], blocks: false };
   var visible = { key: 'visible', label: 'Visible', kind: 'bool', value: true };
+
+  /* Settings shared by the layout boxes. `more` is added in front. */
+  function box(more, height, noAlign) {
+    var align = noAlign ? [] : [
+      { key: 'alignX', label: 'Line up across', kind: 'choice', value: 'start', options: [['Left', 'start'], ['Centre', 'center'], ['Right', 'end']], blocks: false },
+      { key: 'alignY', label: 'Line up down', kind: 'choice', value: 'start', options: [['Top', 'start'], ['Centre', 'center'], ['Bottom', 'end']], blocks: false }];
+    return more.concat(align, [
+      { key: 'height', label: 'Height (0 = fit)', kind: 'number', value: height },
+      { key: 'filled', label: 'Fill background', kind: 'bool', value: false },
+      { key: 'back', label: 'Background colour', kind: 'color', value: '#dfe3f5' },
+      { key: 'image', label: 'Background picture', kind: 'image', value: '' }, width, visible]);
+  }
+  var gap = { key: 'gap', label: 'Space between parts', kind: 'number', value: 10 };
 
   window.PARTS = {
     Button: {
@@ -64,7 +77,7 @@
         { key: 'ink', label: 'Ink colour', kind: 'color', value: '#c2185b' },
         { key: 'thickness', label: 'Line thickness', kind: 'number', value: 6 },
         { key: 'fill', label: 'Paper colour', kind: 'color', value: '#ffffff' },
-        { key: 'height', label: 'Height', kind: 'number', value: 260, blocks: false },
+        { key: 'height', label: 'Height', kind: 'number', value: 260, blocks: false }, width,
         { key: 'x', label: 'Touch x', kind: 'hidden', value: 0 },
         { key: 'y', label: 'Touch y', kind: 'hidden', value: 0 },
         { key: 'lastX', label: 'Previous x', kind: 'hidden', value: 0 },
@@ -136,9 +149,36 @@
     Video: {
       group: 'Media', about: 'Plays a video link', color: '#B71C1C', icon: '▶',
       props: [
-        { key: 'source', label: 'Link to an .mp4 file', kind: 'text', value: '' }, visible],
+        { key: 'source', label: 'Link to an .mp4 file', kind: 'text', value: '' }, width, visible],
       events: [['finish', 'finishes']],
       methods: [{ key: 'play', label: 'play', args: [] }, { key: 'pause', label: 'pause', args: [] }]
+    },
+    /* Layout boxes hold other parts. A part inside a box has `parent` set to the box's id. */
+    HorizontalArrangement: {
+      group: 'Layout', about: 'Puts parts side by side', color: '#3949AB', icon: '▥', box: true,
+      props: box([gap], 0)
+    },
+    VerticalArrangement: {
+      group: 'Layout', about: 'Stacks parts in a box', color: '#3949AB', icon: '▤', box: true,
+      props: box([gap], 0)
+    },
+    HorizontalScrollArrangement: {
+      group: 'Layout', about: 'Side by side, scrolls sideways', color: '#3949AB', icon: '↔', box: true,
+      props: box([gap], 0)
+    },
+    VerticalScrollArrangement: {
+      group: 'Layout', about: 'A stack that scrolls', color: '#3949AB', icon: '↕', box: true,
+      props: box([gap], 200)
+    },
+    TableArrangement: {
+      group: 'Layout', about: 'A grid of rows and columns', color: '#3949AB', icon: '▦', box: true,
+      props: box([
+        { key: 'columns', label: 'Columns', kind: 'number', value: 2 },
+        { key: 'rows', label: 'Rows', kind: 'number', value: 2 }, gap], 0, true)
+    },
+    AbsoluteArrangement: {
+      group: 'Layout', about: 'Puts parts at exact places', color: '#3949AB', icon: '⌗', box: true,
+      props: box([], 240, true)
     },
     Music: {
       group: 'Media', about: 'Plays a sound file', color: '#1565C0', icon: '♫', invisible: true,
@@ -207,16 +247,29 @@
     return out;
   };
 
-  window.PART_GROUPS = ['Basics', 'Choices', 'Media', 'Helpers'];
+  window.PART_GROUPS = ['Basics', 'Layout', 'Choices', 'Media', 'Helpers'];
+
+  /* Forget any `parent` that is not a box on the same screen, or that makes a loop. */
+  window.fixParents = function (parts) {
+    var byId = {};
+    parts.forEach(function (p) { byId[p.id] = p; });
+    parts.forEach(function (p) {
+      var up = byId[p.parent];
+      if (!p.parent) { delete p.parent; return; }
+      if (!up || !PARTS[up.type] || !PARTS[up.type].box || up.screen !== p.screen || !PARTS[p.type] || PARTS[p.type].invisible) { delete p.parent; return; }
+      for (var n = 0; up; up = byId[up.parent]) if (up === p || ++n > parts.length) { delete p.parent; return; }
+    });
+    return parts;
+  };
 
   /* Older projects had one screen. Return a copy that has a list of screens. */
   window.upgradeProject = function (p) {
     var out = Object.assign({}, p);
     if (!out.screens) out.screens = [{ id: 'home', name: 'Home', fill: p.screen ? p.screen.fill : '#ffffff' }];
     delete out.screen;
-    out.parts = p.parts.map(function (part) {
+    out.parts = fixParents(p.parts.map(function (part) {
       return Object.assign({}, part, { screen: part.screen || out.screens[0].id });
-    });
+    }));
     return out;
   };
 })();
