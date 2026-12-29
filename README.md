@@ -138,6 +138,7 @@ OpenStreetMap's own tile server is not used: it needs each app to identify itsel
 - With no address, Play uses a practice database, and an exported app gets "has a problem".
 - A list in the database has one child for each item, so two phones can add at the same moment. An app made in MIT App Inventor cannot read such a list, but can read other values.
 - `Spreadsheet` reads a shared Google Sheet by its link. To write, the app maker puts `js/sheet-script.js` in the sheet as a web app. App Inventor puts a private Google key in the app instead, and Supertech does not, because anyone could read it.
+- Google does not answer Play's locked frame, so the builder page reads shared sheets for it.
 - Reading a named sheet without the script can leave cells empty when a column mixes words and numbers. The script does not have that problem.
 - `TinyWebDB` needs a service that allows other pages to use it (CORS).
 - Anyone who has an exported app can find its database address, sheet script and token.

@@ -1290,6 +1290,8 @@ function SupertechPage(project, code, mode, saved) {
       'forget:function(k){if(!(k in mem))return;used-=JSON.stringify(mem[k]).length;delete mem[k];parent.postMessage({Supertech:"forget",key:k},"*")},keys:function(){return Object.keys(mem)},' +
       'file:function(name,text,type){parent.postMessage({Supertech:"file",name:name,text:text,type:type},"*")},' +
       'error:function(m,b){parent.postMessage({Supertech:"error",message:m,block:b},"*")},' +
+      // The builder page reads shared Google Sheets for us. See storage.js.
+      'sheet:function(url,cb){var id=++asked;live[id]=function(d){delete live[id];cb(d)};parent.postMessage({Supertech:"sheet",id:id,url:url},"*")},' +
       // The builder page runs the sensors, camera and location for us. See sensors.js.
       'sense:function(kind,options,cb){var id=++asked;live[id]=cb;parent.postMessage({Supertech:"sense",id:id,kind:kind,options:options},"*");' +
       'return function(){delete live[id];parent.postMessage({Supertech:"unsense",id:id},"*")}},' +

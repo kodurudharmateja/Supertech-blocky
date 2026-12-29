@@ -200,11 +200,14 @@ function SupertechStorage(tool) {
       });
     }
     function csv(url) {
-      return fetch(url, { signal: late(20000) }).then(function (r) {
-        return r.text().then(function (t) {
-          if (!r.ok || /^\s*<(!doctype|html)/i.test(t)) throw new Error('Google did not give the sheet. Share it with “Anyone with the link”.');
-          return tool.csv(t);
-        });
+      // Google answers normal web pages only, and Play's locked frame is not one, so there the builder page asks for it.
+      var ask = host.sheet ? new Promise(function (done, no) { host.sheet(url, function (d) { if (d.text === undefined) no(new TypeError('offline')); else done(d); }); })
+        : fetch(url, { signal: late(20000) }).then(function (r) { return r.text().then(function (t) { return { ok: r.ok, text: t }; }); });
+      return ask.then(function (r) {
+        if (!r.ok || /^\s*<(!doctype|html)/i.test(r.text)) throw new Error('Google did not give the sheet. Share it with “Anyone with the link”.');
+        var all = tool.csv(r.text), wide = 0; // Google adds empty columns at the end
+        all.forEach(function (row) { row.forEach(function (v, i) { if (v !== '') wide = Math.max(wide, i + 1); }); });
+        return all.map(function (row) { return row.slice(0, wide); });
       });
     }
     function rows(sheet) { // every row of one sheet
