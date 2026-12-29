@@ -31,6 +31,7 @@
     TextBox: [N('textSize', 'Text size', 16), N('most', 'Most letters', 200),
       { key: 'typing', label: 'Type of text', kind: 'choice', value: 'text', blocks: false,
         options: [['Anything', 'text'], ['Number', 'number'], ['Email', 'email'], ['Phone', 'tel'], ['Hidden letters', 'password']] }].concat(words),
+    ListPicker: [N('textSize', 'Text size', 17)].concat(words), FilePicker: [N('textSize', 'Text size', 17)].concat(words),
     Slider: [N('step', 'Move in steps of', 1)]
   };
   var touch = [['press', 'is pressed down'], ['release', 'is let go'], ['hold', 'is held for a second'], ['double', 'is double tapped']];
