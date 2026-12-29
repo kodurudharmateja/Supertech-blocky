@@ -25,6 +25,9 @@ To put it online, upload the whole folder to any static host (GitHub Pages, Netl
 | `js/media.js` | Records video and sound, and turns speech into text |
 | `js/games.js` | The Sketchpad, and the balls and pictures that move on it |
 | `js/maps.js` | The map, its markers and shapes, and directions |
+| `js/charts.js` | Charts, trend lines, best fit and unusual numbers |
+| `js/storage.js` | Files, tables, Google Sheets and web databases |
+| `js/sheet-script.js` | The script an app maker puts in a Google Sheet so an app can write to it |
 | `js/blocks.js` | Makes the blocks and turns them into JavaScript |
 | `js/templates.js` | The five starter projects |
 | `css/base.css` | Colours and fonts for the whole site |
@@ -120,8 +123,28 @@ OpenStreetMap's own tile server is not used: it needs each app to identify itsel
 - When a sprite moves over an edge it is put back, and then "reaches an edge" runs. Use "bounce" there.
 - Sprites stand still while their screen is not open.
 
+## Charts and data science
+
+- `ChartData2D` and `Trendline` go on a `Chart`, with `within` and `carries` in `js/components.js`, like markers on a map. `js/charts.js` draws everything as SVG, with no library.
+- x can be words. Then, and in bar charts, each different x gets its own place. y must be a number, and other points are left out.
+- `ChartData2D` can follow a `DataFile`, `Web`, `Spreadsheet`, `Store`, `CloudDB`, `FirebaseDB`, `TinyWebDB`, a sensor, or a Bluetooth or serial device. In the builder only a `DataFile` with a typed table shows its data. The others show it in Play.
+- A setting of kind `part` chooses another part. Running parts reach each other with `host.part(id)` and hear its events with `host.watch(id, callback)`.
+- For exponential and logarithmic lines, r squared is measured on the logarithms, as spreadsheets do.
+
+## Storage
+
+- `shelf()` in `js/runtime.js` is the app's own memory. `Store` with no group uses plain names. Files and everything else start with an invisible character so they never mix. An exported app has about 5 MB, and Play has 2 MB, which is kept with the project.
+- `CloudDB` and `FirebaseDB` both use a Firebase Realtime Database that belongs to the app maker, through its web address. MIT's own CloudDB server cannot be reached from a web page. Firebase's free plan allows 100 phones at once, 1 GB stored and 10 GB of downloads a month, without a card.
+- With no address, Play uses a practice database, and an exported app gets "has a problem".
+- A list in the database has one child for each item, so two phones can add at the same moment. An app made in MIT App Inventor cannot read such a list, but can read other values.
+- `Spreadsheet` reads a shared Google Sheet by its link. To write, the app maker puts `js/sheet-script.js` in the sheet as a web app. App Inventor puts a private Google key in the app instead, and Supertech does not, because anyone could read it.
+- Reading a named sheet without the script can leave cells empty when a column mixes words and numbers. The script does not have that problem.
+- `TinyWebDB` needs a service that allows other pages to use it (CORS).
+- Anyone who has an exported app can find its database address, sheet script and token.
+
 ## What it does not do yet
 
+- Keeping changes to a web database while the phone is offline.
 - Accounts and cloud saving. Projects are kept in the visitor's browser; this needs a server and database.
 - Android APK or iOS builds. Export makes a web page. A wrapper such as Capacitor is a common next step.
 - Acting as a Bluetooth server, scanning for Bluetooth devices without asking, and getting a result back from another app: browsers do not allow these. Proximity, air pressure, temperature and humidity: browsers do not share these sensors.

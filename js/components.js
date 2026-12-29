@@ -4,7 +4,8 @@
  * To add a new part: describe it here, then write its drawing function in
  * runtime.js under `parts`. Its inspector and its blocks appear by themselves.
  *
- * prop kinds: text | long | number | color | bool | choice | image | audio | hidden
+ * prop kinds: text | long | number | color | bool | choice | image | audio | part | hidden
+ * `part` chooses another part of the app, of one of the types in `of`.
  * `hidden` props can be read by blocks but are not shown in the inspector.
  */
 (function () {
@@ -108,6 +109,29 @@
   var cancels = ['cancel', '', { menu: [['can be cancelled', 'yes'], ['must answer', 'no']] }];
   var tongues = [['English', 'en'], ['Hindi', 'hi'], ['Telugu', 'te'], ['Tamil', 'ta'], ['Bengali', 'bn'], ['Marathi', 'mr'], ['Gujarati', 'gu'], ['Kannada', 'kn'], ['Malayalam', 'ml'], ['Punjabi', 'pa'], ['Urdu', 'ur'],
     ['Arabic', 'ar'], ['Chinese', 'zh-CN'], ['French', 'fr'], ['German', 'de'], ['Indonesian', 'id'], ['Italian', 'it'], ['Japanese', 'ja'], ['Korean', 'ko'], ['Portuguese', 'pt'], ['Russian', 'ru'], ['Spanish', 'es'], ['Turkish', 'tr'], ['Vietnamese', 'vi']];
+
+  /* Shared by the charts and storage parts. */
+  var tables = ['DataFile', 'Web', 'Spreadsheet', 'Store', 'CloudDB', 'FirebaseDB', 'TinyWebDB'];
+  var sources = tables.concat(['AccelerometerSensor', 'GyroscopeSensor', 'OrientationSensor', 'MagneticFieldSensor', 'LightSensor', 'Pedometer', 'Location', 'BluetoothClient', 'Serial']);
+  var tab = ['sheet', 'sheet (empty = first)', ''];
+  function cloudPart(about, note) {
+    return {
+      group: 'Storage', about: about, color: '#E65100', icon: '☁', invisible: true,
+      note: note + ' Anyone who opens your app can find the address and read or change the data, so keep nothing private in it.',
+      steps: { title: 'How to make a free database', button: 'Copy the rules', copy: '{\n  "rules": {\n    "$app": { ".read": true, ".write": true }\n  }\n}\n', list: [
+        'Go to console.firebase.google.com and sign in with a Google account. Create a project. The free Spark plan does not ask for a card.', 'Open Realtime Database and press Create Database. Choose a place near you.',
+        'Open the Rules tab. Press “Copy the rules” below, paste them in and publish. Everyone who knows your project name can then read and write, but nobody can list all your projects.', 'Copy the address at the top of the Data tab. It starts with https:// and ends with firebaseio.com or firebasedatabase.app. Paste it into “Database address”.'] },
+      props: [
+        { key: 'url', label: 'Database address', kind: 'text', value: '', blocks: false }, { key: 'bucket', label: 'Project name (apps with the same name share data)', kind: 'text', value: '' },
+        { key: 'token', label: 'Token (usually empty)', kind: 'text', value: '', blocks: false }, { key: 'listen', label: 'Hear about changes', kind: 'bool', value: true },
+        read('tag', 'Name', ''), read('value', 'Value', ''), read('names', 'All names', ''), read('operation', 'What was done', ''), read('connected', 'Is connected', false), read('problem', 'Problem', '')],
+      events: [['value', 'gets a value'], ['changed', 'sees a change'], ['stored', 'has saved'], ['first', 'has taken the first item'], ['tags', 'gets all names'], ['fail', 'has a problem']],
+      methods: [
+        { key: 'store', label: 'save', args: [['tag', 'under name', 'score'], ['value', 'value', 10]] }, { key: 'get', label: 'get', args: [['tag', 'name', 'score'], ['fallback', 'or if empty', 0]] },
+        { key: 'append', label: 'add to the list', args: [['tag', 'named', 'messages'], ['item', 'the item', 'Hello']] }, { key: 'first', label: 'take the first item from the list', args: [['tag', 'named', 'messages']] },
+        { key: 'remove', label: 'forget', args: [['tag', 'name', 'score']] }, { key: 'tags', label: 'get all names', args: [] }, { key: 'online', label: 'is online', returns: true, args: [] }]
+    };
+  }
 
   window.PARTS = {
     Button: {
@@ -693,12 +717,153 @@
         { key: 'password', label: 'ask for a password', args: [['text', '', 'Type the password'], ['title', 'title', 'Locked'], cancels] },
         { key: 'busy', label: 'show waiting', args: [['text', '', 'Please wait'], ['title', 'title', 'Loading']] }, { key: 'ready', label: 'stop waiting', args: [] }]
     },
-    Store: {
-      group: 'Helpers', about: 'Remembers things', color: '#37474F', icon: '▤', invisible: true,
+    /* Charts. What draws them and does the sums is in charts.js. */
+    Chart: {
+      group: 'Charts', about: 'Line, bar, pie and other charts', color: '#5E35B1', icon: '📈', box: true, carries: true,
+      note: 'Put a ChartData2D on it for each line, or each set of bars. x can be a number or words, such as Monday.',
+      props: [
+        { key: 'kind', label: 'Kind of chart', kind: 'choice', value: 'line', options: [['Line', 'line'], ['Area', 'area'], ['Scatter', 'scatter'], ['Bar', 'bar'], ['Pie', 'pie']] },
+        { key: 'title', label: 'Title', kind: 'text', value: '' },
+        { key: 'labels', label: 'Names under the chart, one per line', kind: 'long', value: '' },
+        { key: 'height', label: 'Height', kind: 'number', value: 260 },
+        { key: 'legend', label: 'Show what the colours mean', kind: 'bool', value: true }, { key: 'grid', label: 'Show grid lines', kind: 'bool', value: true },
+        { key: 'xZero', label: 'x starts from 0', kind: 'bool', value: false }, { key: 'yZero', label: 'y starts from 0', kind: 'bool', value: false },
+        { key: 'format', label: 'Write numbers as', kind: 'choice', value: 'auto', options: [['Work it out', 'auto'], ['Whole numbers', 'whole'], ['One decimal', 'one'], ['Two decimals', 'two'], ['Percent', 'percent']], blocks: false },
+        { key: 'pieRadius', label: 'Pie filled (100 = no hole)', kind: 'number', value: 100, when: ['kind', 'pie'] },
+        { key: 'axisColor', label: 'Text and axis colour', kind: 'color', value: '#52526f' }, { key: 'fill', label: 'Background colour', kind: 'color', value: '#ffffff' },
+        read('series', 'Name of the tapped data', ''), read('x', 'Tapped x', ''), read('y', 'Tapped y'), width, visible],
+      events: [['tap', 'has a point tapped']],
+      methods: [
+        { key: 'setX', label: 'show x', args: [['a', 'from', 0], ['b', 'to', 10]] }, { key: 'setY', label: 'show y', args: [['a', 'from', 0], ['b', 'to', 100]] },
+        { key: 'extendX', label: 'make room for x', args: [['v', '', 10]] }, { key: 'extendY', label: 'make room for y', args: [['v', '', 100]] },
+        { key: 'reset', label: 'show everything again', args: [] }]
+    },
+    ChartData2D: {
+      group: 'Charts', about: 'The data shown in a chart', color: '#5E35B1', icon: '∷', within: ['Chart'],
+      note: 'Write each point as x, then a comma, then y, such as: Monday, 12. When you choose a part to get data from, the typed points are not used, and the chart changes when that part gets new data. From a sensor it keeps the newest 100 readings.',
+      props: [
+        { key: 'label', label: 'Name to show', kind: 'text', value: '' },
+        { key: 'points', label: 'Points, one per line', kind: 'long', value: '1, 3\n2, 5\n3, 4\n4, 8' },
+        { key: 'source', label: 'Get data from', kind: 'part', of: sources, value: '', none: 'The points above', blocks: false },
+        { key: 'key', label: 'Name in the Store or database, sheet name, or sensor reading (x, y, pitch…)', kind: 'text', value: '', blocks: false, when: ['source', true] },
+        { key: 'xColumn', label: 'Column for x (name or number)', kind: 'text', value: '', when: ['source', true] }, { key: 'yColumn', label: 'Column for y (name or number)', kind: 'text', value: '', when: ['source', true] },
+        { key: 'color', label: 'Colour', kind: 'color', value: '#257de0' }, { key: 'colors', label: 'A colour for each point, one per line', kind: 'long', value: '' },
+        { key: 'line', label: 'Kind of line', kind: 'choice', value: 'straight', options: [['Straight', 'straight'], ['Curved', 'curved'], ['Steps', 'stepped']] },
+        { key: 'shape', label: 'Shape of points', kind: 'choice', value: 'circle', options: [['Circle', 'circle'], ['Square', 'square'], ['Triangle', 'triangle'], ['Cross', 'cross'], ['X', 'x']] },
+        { key: 'values', label: 'Write the values', kind: 'bool', value: false }, { key: 'valueColor', label: 'Colour of the values', kind: 'color', value: '#1b1b3a' },
+        read('x', 'Tapped x', ''), read('y', 'Tapped y'), visible],
+      events: [['tap', 'has a point tapped']],
+      methods: [
+        { key: 'add', label: 'add point', args: [['x', 'x', 5], ['y', 'y', 6]] }, { key: 'remove', label: 'remove point', args: [['x', 'x', 5], ['y', 'y', 6]] }, { key: 'clear', label: 'remove every point', args: [] },
+        { key: 'has', label: 'has point', returns: true, args: [['x', 'x', 5], ['y', 'y', 6]] }, { key: 'all', label: 'all points', returns: true, args: [] },
+        { key: 'find', label: 'points where', returns: true, args: [['which', '', { menu: [['x', 'x'], ['y', 'y']] }], ['v', 'is', 5]] },
+        { key: 'fromList', label: 'add points', args: [['list', 'from list', '1, 4; 2, 6']] },
+        { key: 'fromPart', label: 'add points', args: [['part', 'from', { shapes: tables }], ['key', 'name or sheet', ''], ['x', 'x column', ''], ['y', 'y column', '']] },
+        { key: 'connect', label: 'follow', args: [['part', '', { shapes: sources }], ['key', 'name, sheet or reading', '']] }, { key: 'disconnect', label: 'stop following', args: [] },
+        { key: 'highlight', label: 'colour the points', args: [['list', 'in list', ''], ['color', 'with', '#ec4647']] }, { key: 'plain', label: 'take the point colours away', args: [] }]
+    },
+    Trendline: {
+      group: 'Charts', about: 'A line of best fit', color: '#5E35B1', icon: '⟋', within: ['Chart'],
+      note: 'It does not show on a pie chart. When x is words, the first point counts as 1, the next as 2, and so on. Curve: y = ax² + bx + c. Logarithmic: y = a + b ln(x), only for x above 0. Exponential: y = a × b to the power x, only for y above 0.',
+      props: [
+        { key: 'data', label: 'Fits', kind: 'part', of: ['ChartData2D'], value: '', none: 'The first data on the chart', blocks: false },
+        { key: 'model', label: 'Kind', kind: 'choice', value: 'linear', options: [['Straight line', 'linear'], ['Curve (quadratic)', 'quadratic'], ['Logarithmic', 'logarithmic'], ['Exponential', 'exponential']] },
+        { key: 'color', label: 'Colour', kind: 'color', value: '#1b1b3a' }, { key: 'size', label: 'Line thickness', kind: 'number', value: 2 },
+        { key: 'dash', label: 'Looks', kind: 'choice', value: 'dashed', options: [['Solid', 'solid'], ['Dashed', 'dashed'], ['Dotted', 'dotted']] },
+        { key: 'extend', label: 'Go to the edges of the chart', kind: 'bool', value: true },
+        read('slope', 'Slope (the number with x)'), read('yCut', 'y where x is 0'), read('xCuts', 'x where y is 0 (list)', ''), read('r', 'Correlation (-1 to 1)'), read('r2', 'Fit, r squared (0 to 1)'),
+        read('square', 'Number with x²'), read('times', 'Exponential a'), read('base', 'Exponential b'), read('logPlus', 'Logarithmic a'), read('logTimes', 'Logarithmic b'),
+        read('predictions', 'Predicted y values (list)', ''), read('results', 'All results (record)', ''), visible],
+      events: [['updated', 'has a new line']],
+      methods: [{ key: 'at', label: 'predicted y', returns: true, args: [['x', 'when x is', 10]] }, { key: 'disconnect', label: 'stop fitting the data', args: [] }]
+    },
+    Regression: {
+      group: 'Data science', about: 'Works out the line of best fit', color: '#4E342E', icon: 'ƒ', invisible: true,
+      note: 'Give it two lists of numbers with the same length. To draw the line, use a Trendline on a Chart.',
       props: [],
       methods: [
+        { key: 'find', label: 'find', returns: true, args: [['what', '', { menu: [['slope', 'slope'], ['y where x is 0', 'yCut'], ['correlation', 'r'], ['predictions', 'predictions'], ['all results', 'all']] }], ['x', 'for x list', '1, 2, 3, 4'], ['y', 'y list', '2, 4, 5, 8']] },
+        { key: 'predict', label: 'predict y', returns: true, args: [['v', 'when x is', 10], ['x', 'from x list', '1, 2, 3, 4'], ['y', 'y list', '2, 4, 5, 8']] }]
+    },
+    AnomalyDetection: {
+      group: 'Data science', about: 'Finds unusual numbers', color: '#4E342E', icon: '‽', invisible: true,
+      note: 'A number is unusual when it is far from the average. The limit says how far, in standard deviations: 2 is a good start, and a bigger limit finds fewer. Each answer is a pair: the position in the list, and the value.',
+      props: [],
+      methods: [
+        { key: 'find', label: 'unusual numbers', returns: true, args: [['list', 'in list', '5, 6, 5, 7, 6, 40'], ['limit', 'limit', 2]] },
+        { key: 'inChart', label: 'unusual numbers', returns: true, args: [['data', 'in', { shapes: ['ChartData2D'] }], ['limit', 'limit', 2]] },
+        { key: 'clean', label: 'points without', returns: true, args: [['one', 'the unusual pair', ''], ['x', 'x list', '1, 2, 3'], ['y', 'y list', '5, 6, 40']] }]
+    },
+    /* Storage. Store is in runtime.js and the others are in storage.js. */
+    Store: {
+      group: 'Storage', about: 'Remembers things on this phone', color: '#37474F', icon: '▤', invisible: true,
+      note: 'Two Stores with the same group share what they remember.',
+      props: [{ key: 'space', label: 'Group', kind: 'text', value: '' }],
+      methods: [
         { key: 'save', label: 'save', args: [['value', 'value', 0], ['key', 'under name', 'score']] },
-        { key: 'read', label: 'read', returns: true, args: [['key', 'name', 'score'], ['fallback', 'or if empty', 0]] }]
+        { key: 'read', label: 'read', returns: true, args: [['key', 'name', 'score'], ['fallback', 'or if empty', 0]] },
+        { key: 'remove', label: 'forget', args: [['key', 'name', 'score']] }, { key: 'clear', label: 'forget everything', args: [] },
+        { key: 'names', label: 'list of names', returns: true, args: [] }, { key: 'all', label: 'everything as a record', returns: true, args: [] }]
+    },
+    File: {
+      group: 'Storage', about: 'Saves and reads text files', color: '#37474F', icon: '🗎', invisible: true,
+      note: 'These files belong to the app and stay in it, for about 5 MB in all. For a folder, write its name first: notes/monday.txt. To put a file in the phone’s own downloads, use “give a copy”. To open one from the phone, use a FilePicker.',
+      props: [read('text', 'Text', ''), read('name', 'Name of the last file', ''), read('problem', 'Problem', '')],
+      events: [['got', 'has read a file'], ['saved', 'has saved a file'], ['fail', 'has a problem']],
+      methods: [
+        { key: 'save', label: 'save', args: [['text', 'text', 'Hello'], ['name', 'in file', 'notes.txt']] }, { key: 'append', label: 'add', args: [['text', 'text', 'Hello'], ['name', 'to the end of file', 'notes.txt']] },
+        { key: 'read', label: 'read file', args: [['name', '', 'notes.txt']] }, { key: 'remove', label: 'delete file', args: [['name', '', 'notes.txt']] },
+        { key: 'is', label: 'there is', returns: true, args: [['name', '', 'notes.txt'], ['what', 'as a', { menu: [['file', 'file'], ['folder', 'folder']] }]] },
+        { key: 'list', label: 'files and folders', returns: true, args: [['folder', 'in folder (empty = all)', '']] },
+        { key: 'copy', label: 'copy file', args: [['from', '', 'notes.txt'], ['to', 'to', 'copy.txt']] }, { key: 'move', label: 'move file', args: [['from', '', 'notes.txt'], ['to', 'to', 'old/notes.txt']] },
+        { key: 'makeFolder', label: 'make folder', args: [['name', '', 'notes']] },
+        { key: 'removeFolder', label: 'delete folder', args: [['name', '', 'notes'], ['how', '', { menu: [['only if empty', 'empty'], ['and everything in it', 'all']] }]] },
+        { key: 'give', label: 'give a copy of file', args: [['name', '', 'notes.txt']] }]
+    },
+    DataFile: {
+      group: 'Storage', about: 'Reads tables from CSV or JSON', color: '#37474F', icon: '▥', invisible: true,
+      note: 'Choose a small file to put inside the app, or give a link, or the name of a file that a File part saved. A website must allow other pages to use its files (CORS). To show the table, choose this part in a ChartData2D.',
+      props: [
+        { key: 'text', label: 'Table (paste CSV or JSON, or choose a file)', kind: 'long', value: '', accept: '.csv,.json,.txt,.tsv' },
+        { key: 'source', label: 'Or a link, or a file name', kind: 'text', value: '' },
+        { key: 'header', label: 'First row has the names', kind: 'bool', value: true, blocks: false },
+        read('names', 'Names of columns', ''), read('rows', 'Rows', ''), read('columns', 'Columns', ''), read('problem', 'Problem', '')],
+      events: [['loaded', 'has a table'], ['fail', 'cannot read it']],
+      methods: [{ key: 'read', label: 'read', args: [['source', 'link or file', 'marks.csv']] }, { key: 'column', label: 'column', returns: true, args: [['name', 'named', 'marks']] }]
+    },
+    Spreadsheet: {
+      group: 'Storage', about: 'Reads and writes Google Sheets', color: '#2E7D32', icon: '▦', invisible: true,
+      note: 'To only read a sheet, share it with “Anyone with the link” and paste its link. To write, or to list the sheets, follow the steps below. Then the sheet can stay unshared. Row 1 is the first row, with the names. A column can be a number or letters.',
+      steps: { title: 'How to let the app write to a sheet', button: 'Copy the script', copy: window.SUPERTECH_SHEET_SCRIPT || '', list: [
+        'Open your sheet in Google Sheets. Choose Extensions, then Apps Script.', 'Delete what is there. Press “Copy the script” below and paste it in. Save.',
+        'Choose Deploy, then New deployment. For the type, choose Web app.', 'Set “Execute as” to Me, and “Who has access” to Anyone. Press Deploy and allow it.',
+        'Copy the web app link and paste it into “Link of the sheet script”.', 'Anyone who opens your app can find this link and change the sheet, so keep nothing private in it.'] },
+      props: [
+        { key: 'link', label: 'Link of the sheet (to read)', kind: 'text', value: '' }, { key: 'script', label: 'Link of the sheet script (to read and write)', kind: 'text', value: '', blocks: false },
+        read('data', 'Data', ''), read('rowNumbers', 'Row numbers it found', ''), read('names', 'Names of the sheets', ''), read('number', 'Number of the changed row or column'), read('problem', 'Problem', '')],
+      events: [['got', 'gets data'], ['names', 'gets the names of the sheets'], ['done', 'has changed the sheet'], ['fail', 'has a problem']],
+      methods: [
+        { key: 'readCell', label: 'read cell', args: [tab, ['ref', 'at', 'B2']] }, { key: 'readRow', label: 'read row', args: [tab, ['n', 'number', 2]] }, { key: 'readColumn', label: 'read column', args: [tab, ['c', 'number or letter', 'A']] },
+        { key: 'readRange', label: 'read range', args: [tab, ['ref', 'from', 'A1:B5']] }, { key: 'readSheet', label: 'read everything', args: [tab] },
+        { key: 'find', label: 'find rows', args: [tab, ['c', 'where column', 'A'], ['how', '', { menu: [['is exactly', 'exact'], ['has in it', 'part']] }], ['v', '', 'Asha']] },
+        { key: 'names', label: 'get the names of the sheets', args: [] },
+        { key: 'addRow', label: 'add row', args: [tab, ['list', 'with list', '']] }, { key: 'addColumn', label: 'add column', args: [tab, ['list', 'with list', '']] },
+        { key: 'writeCell', label: 'write cell', args: [tab, ['ref', 'at', 'B2'], ['v', 'value', 'Hello']] }, { key: 'writeRow', label: 'write row', args: [tab, ['n', 'number', 2], ['list', 'with list', '']] },
+        { key: 'writeColumn', label: 'write column', args: [tab, ['c', 'number or letter', 'A'], ['list', 'with list', '']] }, { key: 'writeRange', label: 'write range', args: [tab, ['ref', 'from', 'A1:B5'], ['list', 'with list of rows', '']] },
+        { key: 'removeRow', label: 'delete row', args: [tab, ['n', 'number', 2]] }, { key: 'removeColumn', label: 'delete column', args: [tab, ['c', 'number or letter', 'A']] },
+        { key: 'wipe', label: 'empty range', args: [tab, ['ref', 'from', 'A2:B5']] },
+        { key: 'addSheet', label: 'make a new sheet', args: [['sheet', 'named', 'Scores']] }, { key: 'removeSheet', label: 'delete the whole sheet', args: [['sheet', 'named', 'Scores']] },
+        { key: 'cell', label: 'name of the cell', returns: true, args: [['r', 'in row', 1], ['c', 'column', 2]] },
+        { key: 'range', label: 'name of the range', returns: true, args: [['r', 'from row', 1], ['c', 'column', 2], ['r2', 'to row', 3], ['c2', 'column', 4]] }]
+    },
+    CloudDB: cloudPart('Shares live data between phones', 'With no address, Play uses a practice database that only you can see. An exported app needs a real one, which is free.'),
+    FirebaseDB: cloudPart('Shares data with your Firebase', 'It does the same as CloudDB. With no address, Play uses a practice database that only you can see.'),
+    TinyWebDB: {
+      group: 'Storage', about: 'Keeps values on a web service', color: '#37474F', icon: '☁', invisible: true,
+      note: 'For a service made for App Inventor’s TinyWebDB. The service must allow other pages to use it (CORS), and many do not. With no link, Play uses a practice one. For a new app, CloudDB is easier.',
+      props: [{ key: 'url', label: 'Link of the service', kind: 'text', value: '' }, read('tag', 'Name', ''), read('value', 'Value', ''), read('problem', 'Problem', '')],
+      events: [['value', 'gets a value'], ['stored', 'has saved a value'], ['fail', 'has a problem']],
+      methods: [{ key: 'store', label: 'save', args: [['tag', 'under name', 'score'], ['value', 'value', 10]] }, { key: 'get', label: 'get', args: [['tag', 'name', 'score']] }]
     }
   };
 
@@ -710,7 +875,9 @@
     return out;
   };
 
-  window.PART_GROUPS = ['Basics', 'Layout', 'Choices', 'Media', 'Drawing and games', 'Maps', 'Sensors', 'Connectivity', 'Helpers'];
+  window.PART_GROUPS = ['Basics', 'Layout', 'Choices', 'Media', 'Drawing and games', 'Maps', 'Sensors', 'Connectivity', 'Charts', 'Data science', 'Storage', 'Helpers'];
+  // For new sets of data on a chart. Neighbours stay easy to tell apart for colour-blind people. charts.js has the same list.
+  window.CHART_COLOURS = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'];
 
   /* Can a part of this type go inside that box? No box means straight on the screen. */
   window.canHold = function (boxType, type) {
