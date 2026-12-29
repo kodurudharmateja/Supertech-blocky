@@ -170,9 +170,10 @@ function SupertechSensors(mount) {
       off = true; clearTimeout(timer); box.remove();
       if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
     }
+    var refused = false; // the person said no to the camera
     function done(data) { if (off) return; stop(); tell(data); }
-    close.onclick = function () { done({ closed: true }); };
-    box.onkeydown = function (e) { if (e.key === 'Escape') done({ closed: true }); };
+    close.onclick = function () { done({ closed: true, refused: refused }); };
+    box.onkeydown = function (e) { if (e.key === 'Escape') done({ closed: true, refused: refused }); };
 
     /* Look for a code in a video or picture. Gives { text, kind } or null. */
     function look(source, w, h, most) {
@@ -224,7 +225,7 @@ function SupertechSensors(mount) {
       stream = s;
       if (off) { stop(); return; }
       video.srcObject = s; video.play().catch(function () { /* it plays after a tap */ }); again();
-    }).catch(function () { if (!off) words.textContent = 'The camera could not be opened. You can use a picture of the code.'; });
+    }).catch(function (e) { refused = !!e && e.name === 'NotAllowedError'; if (!off) words.textContent = 'The camera could not be opened. You can use a picture of the code.'; });
     return stop;
   }
 

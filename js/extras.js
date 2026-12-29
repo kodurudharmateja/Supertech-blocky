@@ -20,6 +20,7 @@ var t = h('div', { className: 'toast', textContent: text }); t.setAttribute('rol
 document.body.append(t);
 toastTimer = setTimeout(function () { t.remove(); }, 2500);
 }
+window.SupertechToast = toast; // backpack.js uses it
 function matches(text, typed) { // every typed word must be somewhere in the text
 text = text.toLowerCase();
 return typed.toLowerCase().split(/\s+/).every(function (w) { return text.includes(w); });
@@ -27,7 +28,7 @@ return typed.toLowerCase().split(/\s+/).every(function (w) { return text.include
 
 /* ================= 1. SEARCH ================= */
 // Other words people may type
-var partWords = { Map: 'google maps place gps earth satellite', Marker: 'map pin place point', Circle: 'map radius area near geofence', LineString: 'map route path road line', Polygon: 'map area shape land', Rectangle: 'map area square box', FeatureCollection: 'map geojson file many shapes', Navigation: 'map directions route walk drive', Label: 'heading title words', TextBox: 'input type form', Picture: 'image photo', Switch: 'toggle', Checkbox: 'tick', Dropdown: 'select menu', List: 'rows table listview', DateBox: 'calendar day', TimeBox: 'clock', Photo: 'camera', Camcorder: 'video camera record film', SoundRecorder: 'microphone voice record audio', SpeechRecognizer: 'voice listen microphone dictation speech to text', Translator: 'language hindi english', FilePicker: 'upload document open pdf csv', WebViewer: 'website browser html page iframe', CircularProgress: 'loading spinner wait', ListPicker: 'select menu choose', Ball: 'game sprite bounce animation', ImageSprite: 'game character picture sprite animation gif', Music: 'audio sound mp3 player vibrate', Beeper: 'sound tone', Speaker: 'voice talk', Web: 'api internet http post put delete json xml send upload', BluetoothClient: 'hc-05 arduino wireless serial', BluetoothLE: 'ble bluetooth low energy microbit esp32 iot', Serial: 'arduino usb cable board uno esp32', ActivityStarter: 'open app link phone call email whatsapp map intent', Location: 'gps map address follow sensor', AccelerometerSensor: 'shake motion accelerometer', GyroscopeSensor: 'rotate spin gyro', OrientationSensor: 'compass north angle level', Pedometer: 'walk steps fitness', BarcodeScanner: 'qr code camera scan', NearField: 'nfc tag rfid', MagneticFieldSensor: 'metal detector', LightSensor: 'lux dark', Notice: 'popup alert dialog question password message notifier', Store: 'save database remember tinydb', Chart: 'graph plot line bar pie area scatter', ChartData2D: 'graph plot data points series', Trendline: 'graph line of best fit regression prediction', Regression: 'line of best fit slope correlation statistics', AnomalyDetection: 'outlier unusual statistics', File: 'text save document folder', DataFile: 'csv json table data', Spreadsheet: 'google sheets excel table csv', CloudDB: 'firebase online shared database multiplayer chat', FirebaseDB: 'cloud online shared database multiplayer chat', TinyWebDB: 'online database web service', Timer: 'clock wait repeat', Sketchpad: 'canvas draw paint game', Progress: 'loading bar', HorizontalArrangement: 'layout row side by side box', VerticalArrangement: 'layout column stack box', HorizontalScrollArrangement: 'layout row swipe box', VerticalScrollArrangement: 'layout column box', TableArrangement: 'layout grid cells box', AbsoluteArrangement: 'layout position x y box free' };
+var partWords = { Map: 'google maps place gps earth satellite', Marker: 'map pin place point', Circle: 'map radius area near geofence', LineString: 'map route path road line', Polygon: 'map area shape land', Rectangle: 'map area square box', FeatureCollection: 'map geojson file many shapes', Navigation: 'map directions route walk drive', Label: 'heading title words', TextBox: 'input type form', Picture: 'image photo', Switch: 'toggle', Checkbox: 'tick', Dropdown: 'select menu', List: 'rows table listview', DateBox: 'calendar day', TimeBox: 'clock', Photo: 'camera', Camcorder: 'video camera record film', SoundRecorder: 'microphone voice record audio', SpeechRecognizer: 'voice listen microphone dictation speech to text', Translator: 'language hindi english', FilePicker: 'upload document open pdf csv', WebViewer: 'website browser html page iframe', CircularProgress: 'loading spinner wait', ListPicker: 'select menu choose', Ball: 'game sprite bounce animation', ImageSprite: 'game character picture sprite animation gif', Music: 'audio sound mp3 player vibrate', Beeper: 'sound tone', Speaker: 'voice talk', Web: 'api internet http post put delete json xml send upload', BluetoothClient: 'hc-05 arduino wireless serial', BluetoothLE: 'ble bluetooth low energy microbit esp32 iot', Serial: 'arduino usb cable board uno esp32', ActivityStarter: 'open app link phone call email whatsapp map intent', Location: 'gps map address follow sensor', AccelerometerSensor: 'shake motion accelerometer', GyroscopeSensor: 'rotate spin gyro', OrientationSensor: 'compass north angle level', Pedometer: 'walk steps fitness', BarcodeScanner: 'qr code camera scan', NearField: 'nfc tag rfid', MagneticFieldSensor: 'metal detector', LightSensor: 'lux dark', Notice: 'popup alert dialog question password message notifier', Store: 'save database remember tinydb', Chart: 'graph plot line bar pie area scatter', ChartData2D: 'graph plot data points series', Trendline: 'graph line of best fit regression prediction', Regression: 'line of best fit slope correlation statistics', AnomalyDetection: 'outlier unusual statistics', File: 'text save document folder', DataFile: 'csv json table data', Spreadsheet: 'google sheets excel table csv', CloudDB: 'firebase online shared database multiplayer chat', FirebaseDB: 'cloud online shared database multiplayer chat', TinyWebDB: 'online database web service', Timer: 'clock wait repeat', ContactPicker: 'person people phone book address book', PhoneNumberPicker: 'contacts people phone book', EmailPicker: 'contacts mail address autocomplete', PhoneCall: 'telephone dial ring', Texting: 'sms message whatsapp', Sharing: 'share whatsapp copy clipboard send social', Sketchpad: 'canvas draw paint game', Progress: 'loading bar', HorizontalArrangement: 'layout row side by side box', VerticalArrangement: 'layout column stack box', HorizontalScrollArrangement: 'layout row swipe box', VerticalScrollArrangement: 'layout column box', TableArrangement: 'layout grid cells box', AbsoluteArrangement: 'layout position x y box free' };
 var blockWords = { math_arithmetic: 'add plus minus subtract multiply times divide power', logic_compare: 'equals same more less greater', controls_if: 'if else condition', controls_repeat_ext: 'loop again', controls_whileUntil: 'loop', controls_for: 'loop count', controls_forEach: 'loop list', text_join: 'combine add text', math_number: 'number', text: 'words', lists_create_with: 'new list make list', later_do: 'wait delay sleep', go_screen: 'page open next', kit_random: 'pick choose', math_random_int: 'dice', kit_newrecord: 'object dictionary', kit_record2: 'object dictionary', kit_monthly: 'emi loan', kit_addtax: 'gst tax' };
 
 var partFind = h('input', { type: 'search', className: 'find', placeholder: 'Search parts, for example camera' });
@@ -53,8 +54,10 @@ $('workspace').before(h('div', { className: 'find-bar' }, [blockFind, found]));
 function buildIndex() { // read the words on every block in the side menu
 var hidden = new Blockly.Workspace();
 index = [];
-SupertechBlocks.toolbox().contents.forEach(function (cat) {
+SupertechBlocks.toolbox().contents.forEach(function read(cat) {
     (cat.contents || []).forEach(function (item) {
+    if (item.kind === 'category') { read(item); return; }
+    if (item.kind !== 'block') return;
     var state = JSON.parse(JSON.stringify(item)); delete state.kind;
     var b = Blockly.serialization.blocks.append(state, hidden), more = [cat.name, blockWords[item.type] || ''];
     b.inputList.forEach(function (input) {
@@ -107,7 +110,7 @@ var helpBtn = h('button', { className: 'btn', textContent: 'Help', onclick: open
 undoBtn.setAttribute('aria-label', 'Undo'); redoBtn.setAttribute('aria-label', 'Redo');
 $('open-projects').before(undoBtn, redoBtn, helpBtn);
 
-function snapshot(p) { return { name: p.name, screens: p.screens, parts: p.parts, blocks: p.blocks }; }
+function snapshot(p) { return { name: p.name, app: p.app, screens: p.screens, parts: p.parts, blocks: p.blocks }; }
 // Greyed-out marks change by themselves, so they do not count as a step.
 function keyOf(p) { return JSON.stringify(snapshot(p), function (k, v) { return k === 'disabledReasons' ? undefined : v; }); }
 function buttons() { undoBtn.disabled = at <= 0; redoBtn.disabled = at >= steps.length - 1; }
@@ -133,7 +136,7 @@ at += by; restoring = true;
 try { Builder.restore(to); } finally { restoring = false; }
 clearProblem(); buttons();
 var same = function (k) { return JSON.stringify(from[k]) === JSON.stringify(to[k]); };
-var what = !same('parts') ? 'parts' : !same('screens') ? 'screens' : !same('blocks') ? 'blocks' : 'name';
+var what = !same('parts') ? 'parts' : !same('screens') ? 'screens' : !same('app') ? 'app settings' : !same('blocks') ? 'blocks' : 'name';
 toast((by < 0 ? 'Undid' : 'Redid') + ' a change to ' + what);
 }
 addEventListener('keydown', function (e) {

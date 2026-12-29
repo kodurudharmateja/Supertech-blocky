@@ -40,11 +40,12 @@
     raw = upgradeProject(raw);
     var seen = {}, known = {};
     var out = { id: uid(), name: String(raw.name || 'My app').slice(0, 60), blocks: raw.blocks || {}, memory: {} };
+    out.app = { icon: /^data:image\/png;base64,[\w+/=]+$/.test(raw.app.icon) ? raw.app.icon : '', version: String(raw.app.version).slice(0, 20), turn: /^(portrait|landscape)$/.test(raw.app.turn) ? raw.app.turn : 'any', bar: !!raw.app.bar, barColor: colour(raw.app.barColor, APP_SETTINGS.barColor) };
     out.screens = (Array.isArray(raw.screens) ? raw.screens : []).filter(function (s) {
       var ok = s && /^[\w-]+$/.test(s.id) && !known[s.id];
       if (ok) known[s.id] = true;
       return ok;
-    }).map(function (s) { return { id: s.id, name: String(s.name || 'Screen').slice(0, 30), fill: colour(s.fill, '#ffffff') }; });
+    }).map(function (s) { return { id: s.id, name: String(s.name || 'Screen').slice(0, 30), fill: colour(s.fill, '#ffffff'), title: String(s.title || '').slice(0, 60) }; });
     if (!out.screens.length) throw new Error('no screens');
     out.parts = raw.parts.filter(function (p) {
       var ok = p && Object.prototype.hasOwnProperty.call(PARTS, p.type) && /^[\w-]+$/.test(p.id) && p.id !== 'screen' && !seen[p.id];
@@ -104,6 +105,7 @@
     var root = h('div', { className: 'pt-app design' });
     root.style.background = screenById(current).fill;
     root.onclick = function () { select('screen'); };
+    var bar = rt.title(project, screenById(current)); if (bar) root.append(bar);
     $('hidden-parts').replaceChildren();
     var views = {}, slots = {}, kids = {};
     project.parts.forEach(function (part) {
@@ -161,7 +163,7 @@
       });
       else if (!kids[part.id]) view.el.append(h('p', { className: 'empty-box', textContent: 'Drop parts here' }));
     });
-    if (!root.children.length) root.append(h('p', { className: 'empty', textContent: 'Your screen is empty. Click a part to add it here.' }));
+    if (root.children.length === (bar ? 1 : 0)) root.append(h('p', { className: 'empty', textContent: 'Your screen is empty. Click a part to add it here.' }));
     dropZone(root, '', function (e) { drop(e, null, null); });
     Object.keys(slots).forEach(function (id) { slots[id].dataset.id = id; });
     $('phone-screen').replaceChildren(root);
@@ -434,15 +436,40 @@
     text.setAttribute('aria-label', 'Text to copy');
     return h('details', { className: 'steps' }, [h('summary', { textContent: def.title }), h('ol', {}, def.list.map(function (t) { return h('li', { textContent: t }); })), copy, text]);
   }
+  /* Settings for the whole app. The icon and the way it turns only show in an exported app. */
+  function appFields() {
+    var app = project.app, set = function (key) { return function (v) { app[key] = v; drawPhone(); changed(); }; };
+    var redraw = function (key) { return function (v) { app[key] = v; drawPhone(); drawInspector(); changed(); }; };
+    var file = h('input', { type: 'file', accept: 'image/*' }), show = app.icon ? [h('img', { src: app.icon, alt: 'The app’s icon', className: 'app-icon' }), h('button', { className: 'btn', textContent: 'Remove icon', onclick: function () { redraw('icon')(''); } })] : [];
+    file.setAttribute('aria-label', 'Choose a picture for the icon');
+    file.onchange = function () {
+      var f = file.files[0]; if (!f) return;
+      var url = URL.createObjectURL(f), img = new Image();
+      img.onerror = function () { URL.revokeObjectURL(url); alert('That file is not a picture.'); };
+      img.onload = function () { // phones want a square of this size
+        var c = h('canvas', { width: 192, height: 192 }), k = 192 / Math.min(img.width, img.height), w = img.width * k, t = img.height * k;
+        c.getContext('2d').drawImage(img, (192 - w) / 2, (192 - t) / 2, w, t); URL.revokeObjectURL(url);
+        redraw('icon')(c.toDataURL('image/png'));
+      };
+      img.src = url;
+    };
+    return [field({ label: 'Version', kind: 'text' }, app.version, function (v) { set('version')(v.slice(0, 20)); }),
+      field({ label: 'Way it turns', kind: 'choice', options: [['Any way', 'any'], ['Upright only', 'portrait'], ['Sideways only', 'landscape']] }, app.turn, set('turn')),
+      field({ label: 'Show a title bar', kind: 'bool' }, app.bar, redraw('bar'))].concat(
+      app.bar ? [field({ label: 'Title bar colour', kind: 'color' }, app.barColor, set('barColor'))] : [],
+      [h('div', { className: 'field wide' }, [h('span', { textContent: 'Icon' })].concat(show, file)),
+        h('p', { className: 'hint', textContent: 'The icon and “Way it turns” work in the exported app. To put it on a phone’s home screen, open it from an https address and choose “Add to Home screen” in the browser.' })]);
+  }
   function drawInspector() {
     var box = $('inspector'), part = partById(selected);
     if (!part) {
       var screen = screenById(current);
       box.replaceChildren(h('h2', { textContent: 'Screen' }), h('div', { className: 'fields' }, [
         nameField(screen, project.screens, 30),
-        field({ label: 'Background', kind: 'color' }, screen.fill, function (v) { screen.fill = v; drawPhone(); changed(); })]),
+        field({ label: 'Background', kind: 'color' }, screen.fill, function (v) { screen.fill = v; drawPhone(); changed(); })].concat(
+        project.app.bar ? [field({ label: 'Title (empty = its name)', kind: 'text' }, screen.title || '', function (v) { screen.title = v.slice(0, 60); drawPhone(); changed(); })] : [])),
         project.screens.length > 1 ? h('div', { className: 'acts' }, [h('button', { className: 'btn', textContent: 'Remove screen', onclick: removeScreen })]) : '',
-        h('p', { className: 'hint', textContent: 'Click a part on the phone to change it.' }));
+        h('p', { className: 'hint', textContent: 'Click a part on the phone to change it.' }), h('h2', { className: 'second', textContent: 'Whole app' }), h('div', { className: 'fields' }, appFields()));
       return;
     }
     var name = nameField(part, project.parts, 40);
@@ -503,13 +530,13 @@
   }
 
   /* ---- Bluetooth, USB and other apps for the running app. links.js does the work. ---- */
-  // Recording and speech use the same messages. media.js does that work.
-  var links = {}, linker = SupertechLinks($('phone-screen').parentNode), recorder = SupertechMedia($('phone-screen').parentNode);
+  // Recording, speech, contacts and sharing use the same messages. media.js and social.js do that work.
+  var links = {}, linker = SupertechLinks($('phone-screen').parentNode), recorder = SupertechMedia($('phone-screen').parentNode), social = SupertechSocial($('phone-screen').parentNode);
   Object.assign(questions, { video: 'This app wants to use the camera and microphone to record a video. Allow it for this run?', sound: 'This app wants to record sound with the microphone. Allow it for this run?',
     speech: 'This app wants to listen with the microphone. Allow it for this run?' });
   function link(frame, ask) {
     var id = Number(ask.id), kind = ask.kind, o = ask.options || {};
-    var maker = [linker, recorder].find(function (m) { return m.kinds.indexOf(kind) >= 0; });
+    var maker = [linker, recorder, social].find(function (m) { return m.kinds.indexOf(kind) >= 0; });
     if (!running || !id || links[id] || !maker || Object.keys(links).length >= 30) return;
     var me = links[id] = { kind: kind, options: o, real: null, pretend: false, on: false, why: '', log: [], heard: {}, typed: '' };
     me.pass = function (data) { if (links[id] === me && frame.isConnected) frame.contentWindow.postMessage({ SupertechSense: id, data: data }, '*'); };
@@ -630,7 +657,7 @@
   function showError(text) { $('run-error').textContent = text; }
   function stop() {
     if (!running) return;
-    running = false; stopSenses(); stopLinks(); $('play').textContent = 'Play'; drawPhone();
+    running = false; $('phone-back').hidden = true; stopSenses(); stopLinks(); $('play').textContent = 'Play'; drawPhone();
   }
   function play() {
     if (running) return stop();
@@ -640,11 +667,14 @@
     frame.setAttribute('sandbox', 'allow-scripts'); // the app cannot reach this page or its saved projects
     frame.srcdoc = SupertechPage(project, SupertechBlocks.code(ws), 'preview', project.memory);
     $('phone-screen').replaceChildren(frame);
+    $('phone-back').hidden = project.screens.length < 2 && !ws.getBlocksByType('on_screen_back', false).length;
+    $('phone-back').onclick = function () { frame.contentWindow.postMessage({ SupertechBack: true }, '*'); };
   }
   addEventListener('message', function (e) {
     var frame = $('phone-screen').querySelector('iframe');
     if (!frame || e.source !== frame.contentWindow || !e.data) return;
     if (e.data.Supertech === 'error') showError(String(e.data.message));
+    if (e.data.Supertech === 'quit') { stop(); return; }
     if (e.data.Supertech === 'sense') sense(frame, e.data);
     if (e.data.Supertech === 'unsense' && senses[e.data.id]) { senses[e.data.id].stop(); delete senses[e.data.id]; drawPretend(); }
     if (e.data.Supertech === 'link') link(frame, e.data);
@@ -686,10 +716,12 @@
         if (!confirm('Delete ' + map[id].name + '? This cannot be undone.')) return;
         var m = all(); delete m[id]; store(m); listProjects();
       } });
+      var join = h('button', { className: 'btn', textContent: 'Join', title: 'Copy its screens, parts and blocks into the open project', disabled: id === project.id, onclick: function () { SupertechJoin(all()[id]); $('projects').close(); } });
+      join.setAttribute('aria-label', 'Join ' + map[id].name + ' to the open project');
       del.setAttribute('aria-label', 'Delete ' + map[id].name);
       return h('li', {}, [h('button', { className: 'link', textContent: map[id].name + (id === project.id ? ' (open now)' : ''), onclick: function () {
         saveNow(); open(all()[id]); $('projects').close();
-      } }), del]);
+      } }), h('div', {}, [join, del])]);
     }));
   }
   $('open-projects').onclick = function () { saveNow(); listProjects(); $('projects').showModal(); };
@@ -701,6 +733,12 @@
   $('open-file').onchange = function () {
     var f = this.files[0], self = this; if (!f) return;
     f.text().then(function (text) { var p = clean(JSON.parse(text)); saveNow(); open(p); $('projects').close(); })
+      .catch(function () { alert('That file is not a Supertech project.'); }).finally(function () { self.value = ''; });
+  };
+
+  $('join-file').onchange = function () { // copy a saved project into this one
+    var f = this.files[0], self = this; if (!f) return;
+    f.text().then(function (text) { SupertechJoin(JSON.parse(text)); $('projects').close(); })
       .catch(function () { alert('That file is not a Supertech project.'); }).finally(function () { self.value = ''; });
   };
 
@@ -755,6 +793,8 @@
   }
   window.Builder = {
     ws: function () { return ws; }, project: function () { return project; },
+    // used by backpack.js
+    clean: clean, uid: uid, download: download, selected: function () { return partById(selected); }, screen: function () { return current; }, refresh: function () { refresh(); changed(); },
     add: add, stop: stop, mode: mode, saveNow: saveNow,
     restore: function (old) { // go back to an earlier copy of the project
       stop();

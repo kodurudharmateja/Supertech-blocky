@@ -33,6 +33,7 @@
     <button class="btn main" id="play">Play</button>
     <div id="screens" role="group" aria-label="Screens"></div>
     <div class="phone"><div class="phone-bar" id="phone-name"></div><div class="phone-screen" id="phone-screen"></div></div>
+    <button class="btn" id="phone-back" hidden>◁ Press the phone’s Back</button>
     <div id="hidden-parts" aria-label="Parts with no picture on screen"></div>
     <div id="pretend" class="pretend" hidden></div>
     <div id="pretend-links" class="pretend" hidden></div>
@@ -42,14 +43,16 @@
 <dialog id="projects" aria-labelledby="projects-title">
   <h2 id="projects-title">Projects in this browser</h2>
   <ul id="project-list"></ul>
+  <p class="hint">Join copies another project’s screens, parts and blocks into the one that is open.</p>
   <h3>Start a new one</h3>
   <div id="new-list"></div>
-  <div class="dialog-end"><label class="btn">Open a saved file<input type="file" id="open-file" accept=".json"></label><button class="btn" id="close-projects">Close</button></div>
+  <div class="dialog-end"><label class="btn">Open a saved file<input type="file" id="open-file" accept=".json"></label><label class="btn">Join a saved file<input type="file" id="join-file" accept=".json"></label><button class="btn" id="close-projects">Close</button></div>
 </dialog>
 <script src="vendor/blockly/blockly_compressed.js"></script>
 <script src="vendor/blockly/blocks_compressed.js"></script>
 <script src="vendor/blockly/javascript_compressed.js"></script>
 <script src="vendor/blockly/en.js"></script>
+<script src="vendor/blockly-multiline/field-multilineinput.js"></script>
 <script src="js/maps.js"></script>
 <script src="js/games.js"></script>
 <script src="js/charts.js"></script>
@@ -58,14 +61,17 @@
 <script src="js/sensors.js"></script>
 <script src="js/links.js"></script>
 <script src="js/media.js"></script>
+<script src="js/social.js"></script>
 <script src="js/sheet-script.js"></script>
 <script src="js/components.js"></script>
 <script src="js/options.js"></script>
 <script src="js/blocks.js"></script>
 <script src="js/more-blocks.js"></script>
+<script src="js/big-blocks.js"></script>
 <script src="js/templates.js"></script>
 <script src="js/extras.js"></script>
 <script src="js/builder.js"></script>
+<script src="js/backpack.js"></script>
 <script defer src="vendor/zxing/zxing.js"></script>
 <script defer src="vendor/maplibre/maplibre.js"></script>
 </body>

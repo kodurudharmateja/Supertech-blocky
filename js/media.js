@@ -74,8 +74,9 @@ function SupertechMedia(mount) {
     function stop() { over = true; clearInterval(timer); box.remove(); if (rec && rec.state !== 'inactive') rec.stop(); off(stream); }
     function done(data) { if (!over) { stop(); tell(data); } }
     function finish() { clearInterval(timer); if (rec && rec.state !== 'inactive') { rec.stop(); words.textContent = 'Saving…'; go.disabled = true; } }
-    close.onclick = function () { done({ closed: true }); };
-    box.onkeydown = function (e) { if (e.key === 'Escape') done({ closed: true }); };
+    var denied = false; // the person said no to the camera
+    close.onclick = function () { done({ closed: true, refused: denied }); };
+    box.onkeydown = function (e) { if (e.key === 'Escape') done({ closed: true, refused: denied }); };
     file.onchange = function () {
       var f = file.files[0]; if (!f) return;
       if (!/^video\//.test(f.type) || f.size > 50e6) { words.textContent = 'Choose a video smaller than 50 MB.'; file.value = ''; return; }
@@ -102,7 +103,7 @@ function SupertechMedia(mount) {
       if (!window.MediaRecorder) { off(s); words.textContent = 'This browser cannot record video. You can use a file.'; return; }
       view.srcObject = s; view.play().catch(function () { /* it plays after a tap */ });
       words.textContent = 'Ready'; go.disabled = false; go.style.opacity = ''; go.focus();
-    }).catch(function (e) { if (!over) words.textContent = refused(e, 'camera') + ' You can use a file.'; });
+    }).catch(function (e) { denied = !!e && e.name === 'NotAllowedError'; if (!over) words.textContent = refused(e, 'camera') + ' You can use a file.'; });
     return { send: function (m) { if (m && m.finish) finish(); }, stop: stop };
   }
 
