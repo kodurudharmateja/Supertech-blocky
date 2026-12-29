@@ -344,7 +344,7 @@
     },
     Translator: {
       group: 'Media', about: 'Translates between languages', color: '#8E24AA', icon: '文', invisible: true,
-      note: 'Uses MyMemory, a free service, for about 5,000 letters a day for each person. The text is sent to mymemory.translated.net, so do not translate private things. Other languages work too: set “to” with a block to a code such as sw for Swahili.',
+      note: 'Uses MyMemory, a free service, for about 5,000 letters a day on each internet connection, so a school may share them. The text is sent to mymemory.translated.net, so do not translate private things. Other languages work too: set “to” with a block to a code such as sw for Swahili.',
       props: [
         { key: 'from', label: 'From', kind: 'choice', value: 'en', options: [['Work it out', '']].concat(tongues) }, { key: 'to', label: 'To', kind: 'choice', value: 'hi', options: tongues },
         read('result', 'Translation', ''), read('status', 'Status number'), read('problem', 'Problem', '')],
