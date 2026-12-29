@@ -203,7 +203,8 @@ this.appendDummyInput().appendField(new Blockly.FieldDropdown([['turn on', 'true
 }, function (b) { return 'app.set(' + JSON.stringify(b.getFieldValue('PART')) + ', "enabled", ' + b.getFieldValue('HOW') + ');\n'; });
 custom('Any part', 'any_change', function () {
 this.appendValueInput('BY').appendField('change').appendField(partField(), 'PART').appendField(new Blockly.FieldDropdown([
-    ['opacity', 'opacity'], ['tilt', 'tilt'], ['corner roundness', 'corner'], ['space above', 'above'], ['space inside', 'inside'], ['border thickness', 'border']]), 'PROP').appendField('by');
+    ['opacity', 'opacity'], ['tilt', 'tilt'], ['corner roundness', 'corner'], ['space above', 'above'], ['space inside', 'inside'], ['border thickness', 'border'],
+    ['distance from left', 'left'], ['distance from top', 'top']]), 'PROP').appendField('by');
 this.setInputsInline(true); stacks(this);
 }, function (b, g) {
 var at = JSON.stringify(b.getFieldValue('PART')) + ', ' + JSON.stringify(b.getFieldValue('PROP'));

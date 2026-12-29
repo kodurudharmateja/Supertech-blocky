@@ -53,6 +53,7 @@
     }).map(function (p) {
       var part = newPart(p.type, p.id, String(p.name || p.type).slice(0, 40));
       part.screen = known[p.screen] ? p.screen : out.screens[0].id;
+      if (typeof p.parent === 'string') part.parent = p.parent;
       PARTS[p.type].props.forEach(function (d) {
         var v = p.props && p.props[d.key];
         if (v === undefined) return;
@@ -64,6 +65,7 @@
       });
       return part;
     });
+    fixParents(out.parts);
     return out;
   }
   function colour(v, fallback) { return /^#[0-9a-f]{6}$/i.test(v) ? v : fallback; }
@@ -99,6 +101,7 @@
     root.style.background = screenById(current).fill;
     root.onclick = function () { select('screen'); };
     $('hidden-parts').replaceChildren();
+    var views = {}, slots = {}, kids = {};
     project.parts.forEach(function (part) {
       var pick = function (e) { e.stopPropagation(); select(part.id); };
       if (PARTS[part.type].invisible) {
@@ -107,23 +110,111 @@
         $('hidden-parts').append(chip); return;
       }
       if (part.screen !== current) return;
-      var view = rt.create(part);
-      view.el.inert = true; view.el.style.display = '';
-      var box = h('div', { className: 'slot ' + (part.props.width === 'half' ? 'pt-half' : 'pt-full') + (selected === part.id ? ' on' : '') + (part.props.visible ? '' : ' ghost'), tabIndex: 0, draggable: true, onclick: pick }, [view.el]);
-      box.setAttribute('role', 'button'); box.setAttribute('aria-label', part.name + ', ' + part.type);
-      box.onkeydown = function (e) {
+      var view = views[part.id] = rt.create(part), isBox = !!view.box, up = partById(part.parent);
+      view.el.inert = !isBox; view.el.style.display = '';
+      var slot = slots[part.id] = h('div', { className: 'slot' + (isBox ? ' holds' : '') + (selected === part.id ? ' on' : '') + (part.props.visible ? '' : ' ghost'), tabIndex: 0, draggable: true, onclick: pick }, [view.el]);
+      rt.size(slot, part.props);
+      slot.setAttribute('role', isBox ? 'group' : 'button'); slot.setAttribute('aria-label', part.name + ', ' + part.type);
+      slot.onkeydown = function (e) {
+        if (e.target !== slot) return; // a part inside this box handles its own keys
         if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(e); }
         if (e.key === 'Delete') remove(part.id);
       };
-      box.ondragstart = function (e) { e.dataTransfer.setData('text/plain', 'part:' + part.id); };
-      box.ondragover = function (e) { e.preventDefault(); };
-      box.ondrop = function (e) { e.preventDefault(); e.stopPropagation(); drop(e, part.id); };
-      root.append(box);
+      slot.ondragstart = function (e) {
+        e.stopPropagation();
+        var r = slot.getBoundingClientRect(); grab = { x: e.clientX - r.left, y: e.clientY - r.top };
+        e.dataTransfer.setData('text/plain', 'part:' + part.id);
+      };
+      var before = function (e) { drop(e, part.parent, part.id); };
+      if (isBox) {
+        // The top edge of a box means "before the box". The rest means "inside it".
+        var edge = function (e) { return (!up || !fixed(up)) && e.clientY - slot.getBoundingClientRect().top < 8; };
+        dropZone(slot, function (e) { return edge(e) ? 'drop-before' : 'drop-in'; }, function (e) {
+          if (edge(e)) before(e); else drop(e, part.id, null, spot(part, view.el, e));
+        });
+      } else if (!up || up.type !== 'AbsoluteArrangement') dropZone(slot, up && fixed(up) ? 'drop-in' : 'drop-before', before);
+    });
+    project.parts.forEach(function (part) { // put the slots inside their boxes
+      if (!slots[part.id]) return;
+      if (views[part.parent]) { views[part.parent].box.add(slots[part.id], part.props); kids[part.parent] = true; }
+      else root.append(slots[part.id]);
+    });
+    project.parts.forEach(function (part) {
+      var view = views[part.id];
+      if (!view || !view.box) return;
+      if (part.type === 'TableArrangement') freeCells(part).forEach(function (c) {
+        var cell = h('div', { className: 'cell' });
+        dropZone(cell, 'drop-in', function (e) { drop(e, part.id, null, c); });
+        view.el.append(cell); cell.style.gridColumn = c.column; cell.style.gridRow = c.row;
+      });
+      else if (!kids[part.id]) view.el.append(h('p', { className: 'empty-box', textContent: 'Drop parts here' }));
     });
     if (!root.children.length) root.append(h('p', { className: 'empty', textContent: 'Your screen is empty. Click a part to add it here.' }));
-    root.ondragover = function (e) { e.preventDefault(); };
-    root.ondrop = function (e) { e.preventDefault(); drop(e, null); };
+    dropZone(root, '', function (e) { drop(e, null, null); });
+    // Redrawing must not jump a scrolling box back to its start.
+    var was = {};
+    $('phone-screen').querySelectorAll('.slot.holds').forEach(function (s) { was[s.dataset.id] = [s.firstChild.scrollLeft, s.firstChild.scrollTop]; });
+    Object.keys(slots).forEach(function (id) { slots[id].dataset.id = id; });
     $('phone-screen').replaceChildren(root);
+    Object.keys(was).forEach(function (id) { if (views[id]) { views[id].el.scrollLeft = was[id][0]; views[id].el.scrollTop = was[id][1]; } });
+  }
+
+  /* ---- layout boxes ---- */
+  var grab = null; // where on a part the drag began
+  function clearMarks() { document.querySelectorAll('.drop-in, .drop-before').forEach(function (n) { n.classList.remove('drop-in', 'drop-before'); }); }
+  addEventListener('dragend', function () { clearMarks(); grab = null; });
+  function dropZone(node, mark, fn) {
+    node.ondragover = function (e) {
+      e.preventDefault(); e.stopPropagation(); clearMarks();
+      var m = typeof mark === 'function' ? mark(e) : mark;
+      if (m) node.classList.add(m);
+    };
+    node.ondrop = function (e) { e.preventDefault(); e.stopPropagation(); clearMarks(); fn(e); grab = null; };
+  }
+  /* In these boxes a part's place comes from its settings, not from its order. */
+  function fixed(box) { return box.type === 'TableArrangement' || box.type === 'AbsoluteArrangement'; }
+  function inside(id) { return project.parts.filter(function (p) { return p.parent === id; }); }
+  /* A part and everything inside it, as { id: true }. */
+  function family(id, out) {
+    out = out || {}; out[id] = true;
+    inside(id).forEach(function (p) { family(p.id, out); });
+    return out;
+  }
+  function cellsOf(n) { return Math.min(50, Math.max(1, Math.round(Number(n) || 1))); }
+  function freeCells(table, ignore) {
+    var used = {}, cols = cellsOf(table.props.columns), rows = cellsOf(table.props.rows), out = [];
+    inside(table.id).forEach(function (p) {
+      if (p === ignore) return;
+      used[cellsOf(p.props.row) + ',' + cellsOf(p.props.column)] = true;
+    });
+    for (var r = 1; r <= rows; r++) for (var c = 1; c <= cols; c++) if (!used[r + ',' + c]) out.push({ row: r, column: c });
+    return out;
+  }
+  /* Where in an absolute box the pointer let go. */
+  function spot(box, el, e) {
+    if (box.type !== 'AbsoluteArrangement') return null;
+    var r = el.getBoundingClientRect(), g = grab || { x: 0, y: 0 };
+    var fit = function (n, most) { return Math.round(Math.max(0, Math.min(most - 20, n))); };
+    return { left: fit(e.clientX - r.left - el.clientLeft - g.x, el.clientWidth), top: fit(e.clientY - r.top - el.clientTop - g.y, el.clientHeight) };
+  }
+  /* Put a part into a box (or straight on the screen when there is no box). */
+  function settle(part, boxId, where) {
+    var box = partById(boxId), same = box && part.parent === box.id;
+    if (box) part.parent = box.id; else delete part.parent;
+    if (!box) return;
+    if (box.type === 'TableArrangement') {
+      if (!where && same) return;
+      if (!where) where = freeCells(box, part)[0];
+      if (!where) { // the table is full, so give it one more row
+        box.props.rows = inside(box.id).reduce(function (n, p) { return p === part ? n : Math.max(n, cellsOf(p.props.row)); }, cellsOf(box.props.rows)) + 1;
+        where = { row: box.props.rows, column: 1 };
+      }
+    }
+    if (box.type === 'AbsoluteArrangement' && !same) {
+      if (!where) { var n = inside(box.id).filter(function (p) { return p !== part; }).length % 8 * 20; where = { left: n, top: n }; }
+      if (part.props.width === 'full') part.props.width = 'auto'; // a full row would cover its neighbours
+    }
+    Object.assign(part.props, where);
   }
   function screenById(id) { return project.screens.find(function (s) { return s.id === id; }); }
   function drawScreens() {
@@ -155,37 +246,49 @@
     current = project.screens[0].id; selected = 'screen';
     refresh(); changed();
   }
-  function drop(e, beforeId) {
-    var d = e.dataTransfer.getData('text/plain').split(':');
-    if (d[0] === 'new' && PARTS[d[1]]) add(d[1], beforeId);
-    if (d[0] === 'part' && d[1] !== beforeId && partById(d[1])) {
-      var part = partById(d[1]);
+  function drop(e, boxId, beforeId, where) {
+    var d = e.dataTransfer.getData('text/plain').split(':'), part = partById(d[1]), next = partById(beforeId), box = partById(boxId);
+    if (d[0] === 'new' && Object.prototype.hasOwnProperty.call(PARTS, d[1])) add(d[1], beforeId, boxId || null, where);
+    if (d[0] !== 'part' || !part || part === next) return;
+    if (box && family(part.id)[box.id]) return; // a box cannot go inside itself
+    if (next && box && box.type === 'TableArrangement' && part.parent === box.id) { // swap two cells
+      var old = { row: part.props.row, column: part.props.column };
+      Object.assign(part.props, { row: next.props.row, column: next.props.column }); Object.assign(next.props, old);
+    } else {
+      settle(part, boxId, where);
       project.parts.splice(project.parts.indexOf(part), 1);
-      project.parts.splice(beforeId ? project.parts.indexOf(partById(beforeId)) : project.parts.length, 0, part);
-      select(part.id); changed();
+      project.parts.splice(next ? project.parts.indexOf(next) : project.parts.length, 0, part);
     }
+    select(part.id); changed();
   }
   function select(id) { selected = id; drawPhone(); drawInspector(); }
 
-  function add(type, beforeId) {
+  /* With no box given, use the selected box, or the box around the selected part. */
+  function add(type, beforeId, boxId, where) {
     stop();
     var n = 1;
     while (project.parts.some(function (p) { return p.name === type + n; })) n++;
     var part = newPart(type, uid(), type + n);
     part.screen = current;
+    var near = partById(selected);
+    if (boxId === undefined && near && near.screen === current) boxId = PARTS[near.type].box ? near.id : near.parent;
+    if (!PARTS[type].invisible) settle(part, boxId, where);
     project.parts.splice(beforeId ? project.parts.indexOf(partById(beforeId)) : project.parts.length, 0, part);
     selected = part.id; refresh(); changed();
   }
   function remove(id) {
-    var used = ws.getAllBlocks(false).filter(function (b) { return b.getFieldValue('PART') === id; });
-    if (used.length && !confirm('Remove ' + partById(id).name + ' and the ' + used.length + ' block(s) that use it?')) return;
-    dropBlocks(function (b) { return b.getFieldValue('PART') === id; });
-    project.parts = project.parts.filter(function (p) { return p.id !== id; });
+    var ids = family(id), more = Object.keys(ids).length - 1;
+    var uses = function (b) { return !!ids[b.getFieldValue('PART')]; };
+    var used = ws.getAllBlocks(false).filter(uses).length;
+    var also = [more ? 'the ' + more + ' part(s) inside it' : '', used ? 'the ' + used + ' block(s) that use ' + (more ? 'them' : 'it') : ''].filter(Boolean);
+    if (also.length && !confirm('Remove ' + partById(id).name + ' and ' + also.join(' and ') + '?')) return;
+    dropBlocks(uses);
+    project.parts = project.parts.filter(function (p) { return !ids[p.id]; });
     selected = 'screen'; refresh(); changed();
   }
   function move(id, by) {
     var part = partById(id), i = project.parts.indexOf(part), j = i + by;
-    var skip = function (p) { return p.screen !== part.screen || PARTS[p.type].invisible; };
+    var skip = function (p) { return p.screen !== part.screen || p.parent !== part.parent || PARTS[p.type].invisible; };
     while (project.parts[j] && skip(project.parts[j])) j += by;
     if (!project.parts[j]) return;
     project.parts.splice(j, 0, project.parts.splice(i, 1)[0]);
@@ -220,7 +323,9 @@
       input = h('input', { type: def.kind === 'color' ? 'color' : /^(number|date|time)$/.test(def.kind) ? def.kind : 'text', value: value, step: 'any' });
       input.oninput = function () { onchange(def.kind === 'number' ? Number(input.value) : input.value); };
     }
-    return h('label', { className: 'field' + (/text|long/.test(def.kind) ? ' wide' : '') }, [h('span', { textContent: def.label }), input]);
+    var row = h('label', { className: 'field' + (/text|long/.test(def.kind) ? ' wide' : '') }, [h('span', { textContent: def.label }), input]);
+    if (def.key) row.dataset.key = def.key;
+    return row;
   }
   /* A name box for a part or a screen. Names must be different from each other. */
   function nameField(thing, all, max) {
@@ -248,13 +353,30 @@
     }
     var name = nameField(part, project.parts, 40);
     var place = project.screens.length > 1 && !PARTS[part.type].invisible ? [field({ label: 'On screen', kind: 'choice',
-      options: project.screens.map(function (s) { return [s.name, s.id]; }) }, part.screen, function (v) { part.screen = current = v; select(part.id); changed(); })] : [];
+      options: project.screens.map(function (s) { return [s.name, s.id]; }) }, part.screen, function (v) {
+      var ids = family(part.id); delete part.parent;
+      project.parts.forEach(function (p) { if (ids[p.id]) p.screen = v; });
+      current = v; select(part.id); changed();
+    })] : [];
+    var up = partById(part.parent), own = family(part.id);
+    var boxes = project.parts.filter(function (p) { return PARTS[p.type].box && p.screen === part.screen && !own[p.id]; });
+    if (boxes.length && !PARTS[part.type].invisible) place.push(field({ label: 'Inside', kind: 'choice',
+      options: [['The screen', '']].concat(boxes.map(function (p) { return [p.name, p.id]; })) }, part.parent || '', function (v) { settle(part, v); select(part.id); changed(); }));
+    // Some settings only matter for an exact width or in one kind of box.
+    var shown = function (d) { return d.kind !== 'hidden' && (!d.only || d.only === part.props.width || (up && d.only === up.type)); };
+    var sideways = up && /^Horizontal/.test(up.type);
     var btn = function (text, fn) { return h('button', { className: 'btn', textContent: text, onclick: fn }); };
     box.replaceChildren(h('h2', { textContent: part.type }), h('div', { className: 'fields' }, [name].concat(place,
-      PARTS[part.type].props.filter(function (d) { return d.kind !== 'hidden'; }).map(function (d) {
-        return field(d, part.props[d.key], function (v) { part.props[d.key] = v; drawPhone(); changed(); });
-      }))), h('div', { className: 'acts' }, [
-        btn('Duplicate', function () { duplicate(part); }),btn('Move up', function () { move(part.id, -1); }), btn('Move down', function () { move(part.id, 1); }), btn('Remove', function () { remove(part.id); })]));
+      PARTS[part.type].props.filter(shown).map(function (d) {
+        return field(d, part.props[d.key], function (v) {
+          part.props[d.key] = v; drawPhone(); changed();
+          if (d.key === 'width') { drawInspector(); $('inspector').querySelector('[data-key=width] select').focus(); }
+        });
+      }))), PARTS[part.type].box ? h('p', { className: 'hint', textContent: 'While this box is selected, the parts you click go inside it. Click the empty screen first to add outside it.' }) : '', h('div', { className: 'acts' }, [
+        btn('Duplicate', function () { duplicate(part); })].concat(
+        up && fixed(up) ? [] : [btn(sideways ? 'Move left' : 'Move up', function () { move(part.id, -1); }), btn(sideways ? 'Move right' : 'Move down', function () { move(part.id, 1); })],
+        up ? [btn('Select its box', function () { select(up.id); })] : [],
+        [btn('Remove', function () { remove(part.id); })])));
   }
 
   /* ---- play ---- */
@@ -350,12 +472,21 @@
   }
   /* ---- used by extras.js ---- */
   function duplicate(part) {
-    var base = part.name.replace(/\d+$/, '') || part.type, n = 1;
-    while (project.parts.some(function (p) { return p.name === base + n; })) n++;
-    var copy = JSON.parse(JSON.stringify(part));
-    copy.id = uid(); copy.name = base + n;
-    project.parts.splice(project.parts.indexOf(part) + 1, 0, copy);
-    selected = copy.id; refresh(); changed();
+    var ids = family(part.id), made = {}, copies = [], names = {};
+    project.parts.forEach(function (p) { names[p.name] = true; });
+    project.parts.forEach(function (p) { // a box is copied with everything inside it
+      if (!ids[p.id]) return;
+      var base = p.name.replace(/\d+$/, '') || p.type, n = 1, copy = JSON.parse(JSON.stringify(p));
+      while (names[base + n]) n++;
+      names[copy.name = base + n] = true;
+      made[p.id] = copy.id = uid(); copies.push(copy);
+    });
+    copies.forEach(function (c) { if (made[c.parent]) c.parent = made[c.parent]; });
+    var main = copies.find(function (c) { return c.id === made[part.id]; }), up = partById(part.parent);
+    if (up && up.type === 'TableArrangement') { delete main.parent; settle(main, up.id); }
+    if (up && up.type === 'AbsoluteArrangement') { main.props.left += 20; main.props.top += 20; }
+    project.parts.splice.apply(project.parts, [project.parts.indexOf(part) + 1, 0].concat(copies));
+    selected = main.id; refresh(); changed();
   }
   window.Builder = {
     ws: function () { return ws; }, project: function () { return project; },
