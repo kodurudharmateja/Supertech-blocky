@@ -464,6 +464,67 @@
     sensors.hush(); senses = {}; allowed = {}; fake = { pitch: 0, roll: 0, compass: 0, magnet: 45, light: 300, tag: 'Hello from a tag' }; drawPretend();
   }
 
+  /* ---- Bluetooth, USB and other apps for the running app. links.js does the work. ---- */
+  var links = {}, linker = SupertechLinks($('phone-screen').parentNode);
+  function link(frame, ask) {
+    var id = Number(ask.id), kind = ask.kind, o = ask.options || {};
+    if (!running || !id || links[id] || linker.kinds.indexOf(kind) < 0 || Object.keys(links).length >= 30) return;
+    var me = links[id] = { kind: kind, options: o, real: null, pretend: false, on: false, why: '', log: [], heard: {}, typed: '' };
+    me.pass = function (data) { if (links[id] === me && frame.isConnected) frame.contentWindow.postMessage({ SupertechSense: id, data: data }, '*'); };
+    me.tell = function (data) {
+      if (links[id] !== me || me.pretend) return;
+      if (kind !== 'open' && data.problem && !data.still) { me.why = data.problem; drawLinks(); } // offer a pretend device
+      if (data.open) { me.why = ''; drawLinks(); }
+      if (!data.missing) me.pass(data);
+    };
+    me.real = linker.start(kind, o, me.tell);
+  }
+  function stopLinks() {
+    Object.keys(links).forEach(function (id) { links[id].real.stop(); });
+    links = {}; drawLinks();
+  }
+  /* What the app sends to a pretend device. */
+  function pretendGot(me, m) {
+    if (!m || !me.on) return;
+    if (me.kind === 'wire') { if (Array.isArray(m.bytes)) note(me, new TextDecoder().decode(new Uint8Array(m.bytes))); return; }
+    var at = { service: m.service, characteristic: m.characteristic }, key = m.service + '/' + m.characteristic;
+    if (m.act === 'write') { note(me, m.characteristic + ': ' + m.value); me.pass(Object.assign({ written: true }, at)); }
+    if (m.act === 'read') me.pass(Object.assign({ value: asValue(me.typed, m.format) }, at));
+    if (m.act === 'listen') me.heard[key] = Object.assign({ format: m.format }, at);
+    if (m.act === 'unlisten') delete me.heard[key];
+  }
+  function asValue(text, format) {
+    if (format === 'text') return text;
+    var list = text.split(/[\s,]+/).filter(Boolean).map(function (n) { return Number(n) || 0; });
+    return list.length === 1 ? list[0] : list;
+  }
+  function note(me, text) {
+    me.log = (me.log.join('') + text + (me.kind === 'ble' ? '\n' : '')).slice(-2000).split(/(?<=\n)/);
+    if (me.out) { me.out.textContent = me.log.join(''); me.out.scrollTop = me.out.scrollHeight; }
+  }
+  function drawLinks() {
+    var box = $('pretend-links'), btn = function (text, fn) { return h('button', { className: 'btn', textContent: text, onclick: fn }); };
+    var kids = Object.keys(links).map(function (id) { return links[id]; }).filter(function (me) { return me.pretend || me.why; }).map(function (me) {
+      var title = h('h3', { textContent: me.kind === 'ble' ? 'Pretend Bluetooth device' : me.options.bluetooth ? 'Pretend Bluetooth device' : 'Pretend board' });
+      if (!me.on) return h('div', {}, [title, h('p', { textContent: me.why + ' You can try your app with a pretend one.' }), h('div', { className: 'acts' }, [btn('Connect the pretend one', function () {
+        me.pretend = me.on = true; me.why = ''; me.heard = {}; drawLinks();
+        me.pass({ open: true, name: 'Pretend device', services: null });
+      })])]);
+      me.out = h('pre', { textContent: me.log.join('') || 'Nothing yet' }); me.out.setAttribute('role', 'log'); me.out.setAttribute('aria-label', 'What your app sent');
+      var words = h('input', { type: 'text', className: 'find', value: me.typed, oninput: function () { me.typed = words.value; } });
+      words.setAttribute('aria-label', 'What the pretend device says');
+      var say = function () {
+        if (me.kind === 'wire') me.pass({ bytes: Array.from(new TextEncoder().encode(me.typed)).concat(me.options.ends === 10 ? [13, 10] : me.options.ends >= 0 ? [me.options.ends] : []) });
+        else Object.keys(me.heard).forEach(function (k) { var a = me.heard[k]; me.pass({ value: asValue(me.typed, a.format), service: a.service, characteristic: a.characteristic }); });
+      };
+      words.onkeydown = function (e) { if (e.key === 'Enter') say(); };
+      return h('div', {}, [title, h('p', { textContent: 'Your app sent:' }), me.out, h('p', { textContent: 'Send this to your app:' }), words, h('div', { className: 'acts' }, [btn('Send', say), btn('Unplug', function () {
+        me.on = false; me.why = 'Unplugged.'; drawLinks(); me.pass({ closed: true });
+      })])]);
+    });
+    box.hidden = !kids.length; box.replaceChildren.apply(box, kids);
+  }
+
   /* ---- pretend sensors, for trying an app on a computer ---- */
   var fake = {}, moves = [], calm, still;
   function send(kind, data) {
@@ -520,11 +581,11 @@
   function showError(text) { $('run-error').textContent = text; }
   function stop() {
     if (!running) return;
-    running = false; stopSenses(); $('play').textContent = 'Play'; drawPhone();
+    running = false; stopSenses(); stopLinks(); $('play').textContent = 'Play'; drawPhone();
   }
   function play() {
     if (running) return stop();
-    showError(''); stopSenses(); running = true; drawScreens(); $('play').textContent = 'Stop';
+    showError(''); stopSenses(); stopLinks(); running = true; drawScreens(); $('play').textContent = 'Stop';
     $('hidden-parts').replaceChildren();
     var frame = h('iframe', { title: project.name + ', running' });
     frame.setAttribute('sandbox', 'allow-scripts'); // the app cannot reach this page or its saved projects
@@ -537,9 +598,15 @@
     if (e.data.Supertech === 'error') showError(String(e.data.message));
     if (e.data.Supertech === 'sense') sense(frame, e.data);
     if (e.data.Supertech === 'unsense' && senses[e.data.id]) { senses[e.data.id].stop(); delete senses[e.data.id]; drawPretend(); }
+    if (e.data.Supertech === 'link') link(frame, e.data);
+    var tie = /^(linksend|unlink)$/.test(e.data.Supertech) && links[e.data.id];
+    if (tie && e.data.Supertech === 'linksend') { if (tie.pretend) pretendGot(tie, e.data.data); else tie.real.send(e.data.data); }
+    if (tie && e.data.Supertech === 'unlink') { tie.real.stop(); delete links[e.data.id]; drawLinks(); }
     if (e.data.Supertech === 'file' && running) {
       if (allowed.file === undefined) allowed.file = confirm('This app wants to save files on this device. Allow it for this run?');
-      if (allowed.file) download(String(e.data.name).replace(/[^\p{L}\p{N}. _-]/gu, '').replace(/(\.geojson)?$/, '.geojson'), String(e.data.text), 'application/geo+json');
+      var called = String(e.data.name).replace(/[^\p{L}\p{N}. _-]/gu, '').slice(-80) || 'file';
+      if (allowed.file && e.data.type) download(called, e.data.text, String(e.data.type)); // an answer saved by a Web part
+      else if (allowed.file) download(called.replace(/(\.geojson)?$/, '.geojson'), String(e.data.text), 'application/geo+json');
     }
     if (e.data.Supertech === 'save') { project.memory = project.memory || {}; project.memory[String(e.data.key)] = e.data.value; changed(); }
   });
