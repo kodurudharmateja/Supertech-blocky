@@ -60,7 +60,7 @@ function SupertechRuntime() {
    *   call  { methodName: function }  for action blocks
    *   stop  clean-up
    *   box   { add, place } for layout boxes that hold other parts, { join } for maps and the Sketchpad
-   *   feature   for a marker or shape on a map (maps.js) or a sprite (games.js)
+   *   feature   for a marker or shape on a map (maps.js), a sprite (games.js) or data on a chart (charts.js)
    */
   var parts = {
     HorizontalArrangement: function (p) { return box('horizontal', p); },
@@ -499,7 +499,7 @@ function SupertechRuntime() {
       }, beat);
     },
     Pedometer: function (p, emit, host, id) {
-      var usual = 9.8, smooth = 0, up = false, last = 0, row = 0, key = 'steps of ' + id;
+      var usual = 9.8, smooth = 0, up = false, last = 0, row = 0, key = '\u0001steps of ' + id;
       var view = sensor(p, emit, host, 'motion', function (d) {
         // Each step is one bump in the size of the force, after taking gravity away.
         var size = Math.hypot(d.x, d.y, d.z), now = Date.now();
@@ -513,7 +513,7 @@ function SupertechRuntime() {
         emit('step');
         if (row >= 4) { p.walkSteps += row === 4 ? 4 : 1; emit('walk'); } // a few in a row means walking
       });
-      var old = host.load && host.load(key);
+      var old = host.load && (host.load(key) || host.load('steps of ' + id)); // the second is where it was kept before
       if (old) ['steps', 'walkSteps', 'distance', 'seconds'].forEach(function (k) { p[k] = num(old[k], 0); });
       view.call = {
         start: function () { p.on = true; view.apply('on'); }, stop: function () { p.on = false; view.apply('on'); },
@@ -853,9 +853,14 @@ function SupertechRuntime() {
       }, stop: function () { hide(); shut(); } };
     },
     Store: function (p, emit, host) {
+      var box = function () { return shelf(host, 'store', str(p.space)); };
       return { apply: function () {}, call: {
-        save: function (value, key) { host.save(str(key), value); },
-        read: function (key, fallback) { var v = host.load(str(key)); return v === undefined || v === null ? fallback : v; }
+        save: function (value, key) { if (!box().set(str(key), value)) host_error('There is no room left to save "' + str(key) + '".'); emit('saved'); },
+        read: function (key, fallback) { var v = box().get(str(key)); return v === undefined ? fallback : v; },
+        remove: function (key) { box().remove(str(key)); emit('saved'); }, // charts listen for "saved"
+        clear: function () { var b = box(); b.names().forEach(b.remove); emit('saved'); },
+        names: function () { return box().names(); },
+        all: function () { var b = box(), out = {}; b.names().forEach(function (k) { Object.defineProperty(out, k, { value: b.get(k), enumerable: true, configurable: true, writable: true }); }); return out; }
       } };
     }
   };
@@ -864,10 +869,63 @@ function SupertechRuntime() {
     var games = SupertechGames({ make: make, str: str, num: num });
     Object.assign(parts, games.parts); CSS += games.css;
   }
+  // Charts and sums are in charts.js, and files, tables and databases are in storage.js. The same goes for them.
+  if (typeof SupertechCharts === 'function') {
+    var charts = SupertechCharts({ make: make, str: str, num: num, table: tableOf, error: function (m) { host_error(m); } });
+    Object.assign(parts, charts.parts); CSS += charts.css;
+  }
+  if (typeof SupertechStorage === 'function') Object.assign(parts, SupertechStorage({ str: str, num: num, table: tableOf, csv: csv, shelf: shelf }).parts);
   // The Map part and what goes on it are in maps.js. An app without maps does not have that file.
   if (typeof SupertechMaps === 'function') {
     var maps = SupertechMaps({ make: make, str: str, num: num, error: function (m) { host_error(m); } });
     Object.assign(parts, maps.parts); CSS += maps.css;
+  }
+  /* Part of the app's own memory. Store with no group uses plain names, as it always did. Everything else starts with \u0001. */
+  function shelf(host, kind, group) {
+    var start = kind === 'store' && !group ? '' : '\u0001' + kind + ':' + group + '\u0001';
+    return {
+      get: function (name) { var v = host.load ? host.load(start + name) : undefined; return v === null ? undefined : v; },
+      set: function (name, v) { return !host.save || host.save(start + name, JSON.parse(JSON.stringify(v === undefined ? '' : v))) !== false; }, // a copy, so later changes to a list are not saved by accident
+      remove: function (name) { if (host.forget) host.forget(start + name); },
+      names: function () { return (host.keys ? host.keys() : []).filter(function (k) { return start ? k.indexOf(start) === 0 : k[0] !== '\u0001'; }).map(function (k) { return k.slice(start.length); }).sort(); }
+    };
+  }
+  function cell(v) { return typeof v === 'string' && v !== '' && String(Number(v)) === v ? Number(v) : v; } // "5" becomes 5, and "007" stays
+  /* CSV text as a list of rows. Commas, semicolons and tabs all work. */
+  function csv(text) {
+    text = str(text).replace(/^\uFEFF/, ''); if (!text.trim()) return [];
+    var top = text.split(/\r?\n/)[0].replace(/"[^"]*"/g, ''), count = function (c) { return top.split(c).length; };
+    var by = [',', ';', '\t'].reduce(function (a, b) { return count(b) > count(a) ? b : a; }), out = [], row = [], word = '', inside = false, quoted = false;
+    function next() { row.push(quoted ? word : cell(word.trim())); word = ''; quoted = false; }
+    for (var i = 0; i < text.length; i++) {
+      var c = text[i];
+      if (inside) { if (c !== '"') word += c; else if (text[i + 1] === '"') { word += c; i++; } else inside = false; }
+      else if (c === '"' && !word.trim()) { inside = quoted = true; word = ''; }
+      else if (c === by) next();
+      else if (c === '\n') { next(); out.push(row); row = []; }
+      else if (c !== '\r' && !(quoted && c === ' ')) word += c;
+    }
+    if (word || row.length || quoted) { next(); out.push(row); }
+    return out.map(function (r) { return r.map(cell); }).filter(function (r) { return r.length > 1 || r[0] !== ''; });
+  }
+  /* A table from CSV or JSON text, or from a list of rows: { names, rows }. */
+  function tableOf(v, header) {
+    if (typeof v === 'string' && /^\s*[[{]/.test(v)) { try { v = JSON.parse(v); } catch (e) { /* not JSON */ } }
+    var names = [], rows;
+    if (v && typeof v === 'object' && !Array.isArray(v)) { // { name: [values], … }
+      names = Object.keys(v); var lists = names.map(function (k) { return Array.isArray(v[k]) ? v[k] : [v[k]]; }), most = lists.reduce(function (m, l) { return Math.max(m, l.length); }, 0);
+      rows = []; for (var i = 0; i < most; i++) rows.push(lists.map(function (l) { return l[i] === undefined || l[i] === null ? '' : l[i]; }));
+      return { names: names, rows: rows };
+    }
+    rows = Array.isArray(v) ? v : csv(v);
+    if (rows.length && rows.every(function (r) { return r && typeof r === 'object' && !Array.isArray(r); })) { // [{ name: value }, …]
+      rows.forEach(function (r) { Object.keys(r).forEach(function (k) { if (names.indexOf(k) < 0) names.push(k); }); });
+      return { names: names, rows: rows.map(function (r) { return names.map(function (k) { return r[k] === undefined || r[k] === null ? '' : r[k]; }); }) };
+    }
+    rows = rows.map(function (r) { return Array.isArray(r) ? r : [r]; });
+    var wide = rows.reduce(function (m, r) { return Math.max(m, r.length); }, 0), first = header && rows.length ? rows[0] : [];
+    for (var n = 0; n < wide; n++) names.push(str(first[n]).trim() || 'Column ' + (n + 1));
+    return { names: names, rows: header ? rows.slice(1) : rows };
   }
   /* BluetoothClient and Serial: bytes go both ways through host.link, see links.js. */
   function wire(p, emit, host, bluetooth) {
@@ -1132,7 +1190,7 @@ function SupertechRuntime() {
     }
     Object.keys(props).forEach(function (k) { set(k, props[k]); });
     ready = true;
-    out = { el: view.el, props: props, set: set, call: view.call || {}, stop: view.stop || function () {}, box: view.box, feature: view.feature, parent: null };
+    out = { type: part.type, el: view.el, props: props, set: set, call: view.call || {}, stop: view.stop || function () {}, box: view.box, feature: view.feature, parent: null };
     return out;
   }
 
@@ -1140,7 +1198,12 @@ function SupertechRuntime() {
   function run(project, code, mount, host) {
     var live = {}, handlers = {}, steps = 0, depth = 0, roots = {}, moved = false;
     var at = null, tell = host.error; // `at` is the block that is running now
-    host = Object.assign({}, host, { error: function (m) { tell(m, at); } });
+    var watching = {}; // charts hear about events in the part their data comes from
+    host = Object.assign({}, host, {
+      error: function (m) { tell(m, at); },
+      part: function (id) { return live[id] || null; },
+      watch: function (id, fn) { (watching[id] = watching[id] || []).push(fn); return function () { watching[id] = watching[id].filter(function (f) { return f !== fn; }); }; }
+    });
     host_error = host.error;
     document.title = project.name;
     project.screens.forEach(function (s) {
@@ -1172,7 +1235,7 @@ function SupertechRuntime() {
       return live[id];
     }
     project.parts.forEach(function (part) {
-      live[part.id] = create(part, function (event) { return fire(part.id, event); }, host);
+      live[part.id] = create(part, function (event) { (watching[part.id] || []).forEach(function (fn) { fn(event); }); return fire(part.id, event); }, host);
     });
     // A second pass, because a box can come after the parts inside it.
     project.parts.forEach(function (part) {
@@ -1221,8 +1284,10 @@ function SupertechPage(project, code, mode, saved) {
   // "<" is escaped so that text typed by a user can never close the script tag.
   var safe = function (v) { return JSON.stringify(v).replace(/</g, '\\u003c').replace(/\u2028|\u2029/g, ' '); };
   var host = mode === 'preview'
-    ? 'var mem=' + safe(saved || {}) + ';var host={load:function(k){return mem[k]},' +
-      'save:function(k,v){mem[k]=v;parent.postMessage({Supertech:"save",key:k,value:v},"*")},' +
+    ? 'var mem=Object.assign(Object.create(null),' + safe(saved || {}) + '),used=JSON.stringify(mem).length;var host={practice:true,load:function(k){return mem[k]},' +
+      // Saved values are kept with the project, so there is a limit of 2 MB.
+      'save:function(k,v){var n=JSON.stringify(v).length-(k in mem?JSON.stringify(mem[k]).length:0);if(n>0&&used+n>2e6)return false;used+=n;mem[k]=v;parent.postMessage({Supertech:"save",key:k,value:v},"*");return true},' +
+      'forget:function(k){if(!(k in mem))return;used-=JSON.stringify(mem[k]).length;delete mem[k];parent.postMessage({Supertech:"forget",key:k},"*")},keys:function(){return Object.keys(mem)},' +
       'file:function(name,text,type){parent.postMessage({Supertech:"file",name:name,text:text,type:type},"*")},' +
       'error:function(m,b){parent.postMessage({Supertech:"error",message:m,block:b},"*")},' +
       // The builder page runs the sensors, camera and location for us. See sensors.js.
@@ -1235,7 +1300,9 @@ function SupertechPage(project, code, mode, saved) {
       'live[e.data.SupertechSense](e.data.data)});'
     : 'var pre=' + safe('Supertech-app:' + project.id + ':') + ';var host={' +
       'load:function(k){try{return JSON.parse(localStorage.getItem(pre+k))}catch(e){return null}},' +
-      'save:function(k,v){try{localStorage.setItem(pre+k,JSON.stringify(v))}catch(e){}},' +
+      'save:function(k,v){try{localStorage.setItem(pre+k,JSON.stringify(v));return true}catch(e){return false}},' +
+      'forget:function(k){try{localStorage.removeItem(pre+k)}catch(e){}},' +
+      'keys:function(){try{return Object.keys(localStorage).filter(function(k){return k.indexOf(pre)===0}).map(function(k){return k.slice(pre.length)})}catch(e){return[]}},' +
       'error:function(m){console.error(m)},' +
       'file:function(name,text,type){var a=document.createElement("a");a.href=URL.createObjectURL(new Blob([text],{type:type||"application/geo+json"}));a.download=name;a.click();setTimeout(function(){URL.revokeObjectURL(a.href)},5000)},' +
       'sense:function(kind,options,cb){return sensors.start(kind,options,cb)},' +
@@ -1251,6 +1318,8 @@ function SupertechPage(project, code, mode, saved) {
     host += 'var media=(' + SupertechMedia.toString() + ')(document.body);';
   }
   if (has(function (t) { return /^(Sketchpad|Ball|ImageSprite)$/.test(t); })) host = SupertechGames.toString() + ';' + host;
+  if (has(function (t) { return /^(Chart|ChartData2D|Trendline|Regression|AnomalyDetection)$/.test(t); })) host = SupertechCharts.toString() + ';' + host;
+  if (has(function (t) { return /^(CloudDB|FirebaseDB|Spreadsheet|File|DataFile|TinyWebDB)$/.test(t); })) host = SupertechStorage.toString() + ';' + host;
   if (has(function (t) { return PARTS[t].group === 'Maps'; })) host = SupertechMaps.toString() + ';' + host;
   if (has(function (t) { return t === 'Map'; }) && typeof SupertechMapLibrary === 'function') {
     host = '/*! MapLibre GL JS, https://github.com/maplibre/maplibre-gl-js, 3-Clause BSD licence */' + SupertechMapLibrary.toString() + ';' + host;

@@ -94,3 +94,9 @@ dialog h3 { margin: 20px 0 10px; font-size: 20px; }
 .pretend input[type=range] { width: 100%; height: 30px; accent-color: var(--pink); }
 .pretend > div { display: grid; gap: 8px; } .pretend > div + div { border-top: 1.5px solid #d5d7e8; padding-top: 10px; }
 .pretend pre { margin: 0; padding: 8px 10px; max-height: 120px; min-height: 40px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; border-radius: 8px; background: #eef0fa; font: 14px/1.4 monospace; }
+
+.steps { margin-top: 16px; }
+.steps summary { font-weight: 600; cursor: pointer; min-height: 32px; }
+.steps ol { margin: 8px 0 12px; padding-left: 22px; }
+.steps li { margin-bottom: 6px; }
+.steps textarea { width: 100%; margin-top: 8px; font: 13px/1.4 monospace; }
