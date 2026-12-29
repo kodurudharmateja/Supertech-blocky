@@ -33,6 +33,26 @@
   var cannot = ['fail', 'cannot work'];
   var rare = 'Most phones will not run this one. Browsers keep it off, except Chrome on Android after you turn on “Generic Sensor Extra Classes” in chrome://flags. Elsewhere, Play gives you pretend controls.';
 
+  /* Shared by the connectivity parts. */
+  var sending = { menu: [['send new (POST)', 'POST'], ['replace (PUT)', 'PUT'], ['change (PATCH)', 'PATCH']] };
+  var ends = [['New line', '10'], ['Return', '13'], ['Zero', '0'], ['Nothing, give me all as it comes', '-1']];
+  var wired = [read('message', 'Message', ''), read('connected', 'Is connected', false), read('available', 'Browser can do this', false), read('problem', 'Problem', '')];
+  var wireEvents = [['connected', 'connects'], ['receive', 'gets a message'], ['lost', 'loses the connection'], ['fail', 'cannot connect']];
+  var sizes = [['1 byte', 'u1'], ['2 bytes', 'u2'], ['4 bytes', 'u4']];
+  var wireMethods = [
+    { key: 'connect', label: 'choose a device and connect', args: [] }, { key: 'disconnect', label: 'disconnect', args: [] },
+    { key: 'sendLine', label: 'send line', args: [['text', '', 'Hello']] }, { key: 'sendText', label: 'send text', args: [['text', '', 'Hello']] },
+    { key: 'sendNumber', label: 'send number', args: [['number', '', 1], ['size', 'as', { menu: sizes }]] },
+    { key: 'sendBytes', label: 'send bytes', args: [['list', 'from list', '']] },
+    { key: 'waiting', label: 'number of bytes waiting', returns: true, args: [] },
+    { key: 'getText', label: 'next text of', returns: true, args: [['count', 'bytes (0 = all, -1 = one message)', 0]] },
+    { key: 'getNumber', label: 'next number of', returns: true, args: [['size', '', { menu: sizes.concat([['1 byte, can be below 0', 'i1'], ['2 bytes, can be below 0', 'i2'], ['4 bytes, can be below 0', 'i4']]) }]] },
+    { key: 'getBytes', label: 'list of the next', returns: true, args: [['count', 'bytes (0 = all, -1 = one message)', 0]] }];
+  var where = [['service', 'service', '180F'], ['characteristic', 'characteristic', '2A19']];
+  var values = { menu: [['text', 'text'], ['number, 1 byte', 'u8'], ['number, 1 byte, can be below 0', 'i8'], ['number, 2 bytes', 'u16'], ['number, 2 bytes, can be below 0', 'i16'],
+    ['number, 4 bytes', 'u32'], ['number, 4 bytes, can be below 0', 'i32'], ['decimal number', 'f32']] };
+  var numbers = { menu: values.menu.slice(1).concat([values.menu[0]]) }; // most devices give numbers
+
   /* Shared by the parts that go on a map. */
   var onMap = ['Map', 'FeatureCollection'];
   var words = [
@@ -226,15 +246,82 @@
       props: [],
       methods: [{ key: 'play', label: 'play', args: [['pitch', 'pitch', 440], ['seconds', 'for seconds', 0.4]] }]
     },
+    /* Connectivity. Web runs in runtime.js. The others use links.js. */
     Web: {
-      group: 'Helpers', about: 'Gets data from the internet', color: '#0277BD', icon: '⇄', invisible: true,
+      group: 'Connectivity', about: 'Gets and sends data on the internet', color: '#0277BD', icon: '⇄', invisible: true,
+      note: 'Write each header like this: Accept: application/json. The website must allow other pages to use it (this is called CORS). Anyone can read a key you put in the headers of an exported app, so do not use a secret one.',
       props: [
-        { key: 'answer', label: 'Answer', kind: 'hidden', value: '' },
-        { key: 'status', label: 'Status number', kind: 'hidden', value: 0 }],
-      events: [['answer', 'gets an answer'], ['fail', 'cannot connect']],
+        read('answer', 'Answer', ''), read('status', 'Status number'), read('type', 'Type of answer', ''), read('link', 'Link of the answer', ''), read('problem', 'Problem', ''),
+        { key: 'headers', label: 'Headers, one per line', kind: 'long', value: '' },
+        { key: 'format', label: 'Send data as', kind: 'choice', value: 'auto', options: [['Work it out', 'auto'], ['Plain text', 'text/plain'], ['JSON', 'application/json'], ['Form', 'form'], ['XML', 'application/xml']], blocks: false },
+        { key: 'timeout', label: 'Give up after seconds', kind: 'number', value: 15 },
+        { key: 'saving', label: 'Save answers as files', kind: 'bool', value: false },
+        { key: 'fileName', label: 'Name for saved files', kind: 'text', value: '' },
+        { key: 'cookies', label: 'Use cookies', kind: 'bool', value: false },
+        { key: 'encoding', label: 'Letters in answers (empty = work it out)', kind: 'text', value: '' }],
+      events: [['answer', 'gets an answer'], ['fail', 'cannot connect'], ['late', 'waits too long'], ['saved', 'has saved a file']],
       methods: [
         { key: 'ask', label: 'ask', args: [['url', 'link', 'https://']] },
-        { key: 'pick', label: 'answer', returns: true, args: [['path', 'part named', 'name']] }]
+        { key: 'send', label: '', args: [['how', '', sending], ['data', 'data', 'Hello'], ['url', 'to link', 'https://']] },
+        { key: 'sendFile', label: '', args: [['how', '', sending], ['file', 'photo or file', ''], ['url', 'to link', 'https://']] },
+        { key: 'remove', label: 'delete', args: [['url', 'link', 'https://']] },
+        { key: 'header', label: 'set header', args: [['name', '', 'Authorization'], ['value', 'to', '']] },
+        { key: 'pick', label: 'answer', returns: true, args: [['path', 'part named', 'name']] },
+        { key: 'every', label: 'answer', returns: true, args: [['tag', 'list of every tag', 'h1']] },
+        { key: 'readXml', label: 'record from XML', returns: true, args: [['text', '', '<name>Asha</name>']] },
+        { key: 'readHtml', label: 'plain words from HTML', returns: true, args: [['text', '', 'Tea &amp; cake']] },
+        { key: 'form', label: 'form data from record', returns: true, args: [['record', '', '']] },
+        { key: 'code', label: '', returns: true, args: [['how', '', { menu: [['make safe for a link', 'on'], ['undo safe for a link', 'off']] }], ['text', '', 'tea & cake']] }]
+    },
+    BluetoothClient: {
+      group: 'Connectivity', about: 'Talks to paired Bluetooth devices', color: '#0D47A1', icon: 'ᛒ', invisible: true,
+      note: 'For classic Bluetooth, such as an HC-05 module. Pair the device in the phone or computer settings first. Works in Chrome on Android and in Chrome or Edge on a computer, not on iPhones. Connect from a button tap.',
+      props: wired.concat([
+        { key: 'ends', label: 'Messages end with', kind: 'choice', value: '10', options: ends, blocks: false },
+        { key: 'highFirst', label: 'Big part of a number first', kind: 'bool', value: false },
+        { key: 'uuid', label: 'Service id (empty = usual one)', kind: 'text', value: '' }]),
+      events: wireEvents, methods: wireMethods
+    },
+    BluetoothLE: {
+      group: 'Connectivity', about: 'Talks to micro:bit, ESP32 and more', color: '#0D47A1', icon: 'ᛒ', invisible: true,
+      note: 'For Bluetooth low energy. Works in Chrome on Android and in Chrome or Edge on a computer, not on iPhones. Connect from a button tap. If a device uses its own services, list their ids in “Services to use”.',
+      props: [
+        read('value', 'Value', ''), read('service', 'Service of the value', ''), read('characteristic', 'Characteristic of the value', ''),
+        read('connected', 'Is connected', false), read('device', 'Name of the device', ''), read('found', 'Services of the device', ''),
+        read('available', 'Browser can do this', false), read('problem', 'Problem', ''),
+        { key: 'name', label: 'Only names that start with', kind: 'text', value: '' },
+        { key: 'services', label: 'Services to use (one id per line)', kind: 'long', value: '' },
+        { key: 'timeout', label: 'Give up after seconds', kind: 'number', value: 10 },
+        { key: 'again', label: 'Connect again if lost', kind: 'bool', value: false }],
+      events: [['connected', 'connects'], ['value', 'gets a value'], ['written', 'has written a value'], ['lost', 'loses the connection'], ['fail', 'has a problem']],
+      methods: [
+        { key: 'connect', label: 'choose a device and connect', args: [] }, { key: 'disconnect', label: 'disconnect', args: [] },
+        { key: 'read', label: 'read', args: where.concat([['format', 'as', numbers]]) },
+        { key: 'write', label: 'write', args: [['value', '', 'Hello'], ['format', 'as', values]].concat(where) },
+        { key: 'listen', label: 'get every new value of', args: where.concat([['format', 'as', numbers]]) },
+        { key: 'unlisten', label: 'stop getting values of', args: where },
+        { key: 'can', label: '', returns: true, args: [['what', '', { menu: [['can read', 'read'], ['can write', 'write'], ['can get new values of', 'listen']] }]].concat(where) },
+        { key: 'inside', label: 'characteristics of', returns: true, args: [['service', 'service', '180F']] }]
+    },
+    Serial: {
+      group: 'Connectivity', about: 'Talks to Arduino over a USB cable', color: '#0D47A1', icon: '⎓', invisible: true,
+      note: 'Works in Chrome, Edge or Firefox on a computer, and in Chrome on Android with a USB adapter. Not on iPhones. The speed must match Serial.begin in the Arduino program. Many boards restart when you connect, so wait two seconds before sending.',
+      props: wired.concat([
+        { key: 'speed', label: 'Speed (baud)', kind: 'number', value: 9600 },
+        { key: 'ends', label: 'Messages end with', kind: 'choice', value: '10', options: ends, blocks: false },
+        { key: 'highFirst', label: 'Big part of a number first', kind: 'bool', value: false }]),
+      events: wireEvents, methods: wireMethods
+    },
+    ActivityStarter: {
+      group: 'Connectivity', about: 'Opens other apps and links', color: '#0277BD', icon: '↗', invisible: true,
+      note: 'The link can be a web page, or start with tel:, mailto:, sms: or geo:. Every phone and computer can open those. The other settings are for Android phones only. A web page cannot get a result back from the other app.',
+      props: [
+        { key: 'uri', label: 'Link', kind: 'text', value: '' },
+        { key: 'package', label: 'Android app package', kind: 'text', value: '' }, { key: 'activity', label: 'Android class', kind: 'text', value: '' },
+        { key: 'action', label: 'Android action', kind: 'text', value: '' }, { key: 'type', label: 'Android data type', kind: 'text', value: '' },
+        { key: 'extras', label: 'Android extras (one per line, name = value)', kind: 'long', value: '' }, read('problem', 'Problem', '')],
+      events: [['opened', 'opens the other app'], ['back', 'sees the person come back'], ['fail', 'cannot open it']],
+      methods: [{ key: 'start', label: 'start', args: [] }, { key: 'open', label: 'open', args: [['url', 'link', 'https://']] }]
     },
     /* Sensors. `note` is shown under the settings. How each one is read is in sensors.js. */
     AccelerometerSensor: {
@@ -452,7 +539,7 @@
     return out;
   };
 
-  window.PART_GROUPS = ['Basics', 'Layout', 'Choices', 'Media', 'Maps', 'Sensors', 'Helpers'];
+  window.PART_GROUPS = ['Basics', 'Layout', 'Choices', 'Media', 'Maps', 'Sensors', 'Connectivity', 'Helpers'];
 
   /* Can a part of this type go inside that box? No box means straight on the screen. */
   window.canHold = function (boxType, type) {
