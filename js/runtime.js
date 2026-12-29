@@ -251,30 +251,192 @@ function SupertechRuntime() {
         o.connect(g); g.connect(ctx.destination); o.start(now); o.stop(now + len);
       } }, stop: function () { if (ctx) ctx.close(); ctx = null; } };
     },
-    Web: function (p, emit) {
-      var turn = 0;
+    Web: function (p, emit, host) {
+      var turn = 0, live = [], over = false;
+      function fail(words, late) { p.status = 0; p.answer = p.type = ''; p.problem = words; if (!late || !emit('late')) emit('fail'); }
+      function headers() { // from the lines in the settings
+        var h = new Headers();
+        str(p.headers).split('\n').forEach(function (line) {
+          var i = line.indexOf(':'); if (!line.trim()) return;
+          try { h.set(line.slice(0, i).trim(), line.slice(i + 1).trim()); } catch (e) { throw new Error('This header is not right: ' + line + '. Write it as Name: value'); }
+        });
+        return h;
+      }
+      function request(how, url, body, type) {
+        url = str(url).trim();
+        if (!/^https?:\/\//i.test(url)) { host_error('A web link must start with https://'); return; }
+        var h = headers(), mine = how === 'GET' ? ++turn : 0, stop = new AbortController(), late = false;
+        if (type && !h.has('Content-Type')) h.set('Content-Type', type);
+        // Only the newest "ask" counts. Everything that was sent gets its answer.
+        var old = function () { return over || (mine && mine !== turn); };
+        var timer = setTimeout(function () { late = true; stop.abort(); }, Math.max(0.1, num(p.timeout, 15)) * 1000);
+        live.push(stop);
+        fetch(url, { method: how, headers: h, body: body, credentials: p.cookies ? 'include' : 'omit', signal: stop.signal }).then(function (r) {
+          return r.arrayBuffer().then(function (data) {
+            if (old()) return;
+            var kind = str(r.headers.get('Content-Type'));
+            p.status = r.status; p.type = kind.split(';')[0].trim(); p.link = url; p.problem = '';
+            if (p.saving && r.ok) { save(url, data); p.answer = ''; emit('saved'); return; }
+            var letters = str(p.encoding).trim() || (/charset="?([^;"\s]+)/i.exec(kind) || [])[1] || 'utf-8', reader;
+            try { reader = new TextDecoder(letters); } catch (e) { reader = new TextDecoder(); }
+            p.answer = reader.decode(data); emit('answer');
+          });
+        }).catch(function () {
+          if (old()) return;
+          p.link = url; fail(late ? 'The website took too long.' : 'The website did not answer, or does not allow other pages to use it.', late);
+        }).finally(function () { clearTimeout(timer); live.splice(live.indexOf(stop), 1); });
+      }
+      function save(url, data) {
+        var name = str(p.fileName).trim();
+        if (!name) { try { name = decodeURIComponent(new URL(url).pathname.split('/').pop()); } catch (e) { /* an odd link */ } }
+        host.file(name || 'answer.txt', new Uint8Array(data), p.type || 'application/octet-stream');
+      }
+      function form(record) { // a record, or a list of [name, value] pairs
+        var out = new URLSearchParams();
+        (Array.isArray(record) ? record : Object.entries(record && typeof record === 'object' ? record : {})).forEach(function (pair) {
+          if (Array.isArray(pair)) out.append(str(pair[0]), typeof pair[1] === 'object' && pair[1] ? JSON.stringify(pair[1]) : str(pair[1]));
+        });
+        return out.toString();
+      }
+      // <a id="1"><b>x</b><b>y</b></a> becomes { a: { id: "1", b: ["x", "y"] } }
+      function xml(text) {
+        var doc = new DOMParser().parseFromString(str(text).trim(), 'text/xml'), out = {};
+        if (doc.querySelector('parsererror')) return null;
+        function value(e) {
+          var o = Object.create(null), any = false;
+          function put(k, v) { any = true; if (!(k in o)) o[k] = v; else if (Array.isArray(o[k])) o[k].push(v); else o[k] = [o[k], v]; }
+          [].forEach.call(e.attributes, function (a) { put(a.name, a.value); });
+          [].forEach.call(e.children, function (c) { put(c.nodeName, value(c)); });
+          if (!any) return e.textContent;
+          if (!e.children.length && e.textContent.trim()) put('content', e.textContent);
+          return Object.assign({}, o);
+        }
+        out[doc.documentElement.nodeName] = value(doc.documentElement);
+        return out;
+      }
       return { apply: function () {}, call: {
-        ask: function (url) {
-          var mine = ++turn; // only the newest question counts
-          if (!/^https?:\/\//i.test(str(url))) { host_error('A web link must start with https://'); return; }
-          fetch(str(url), { credentials: 'omit', signal: AbortSignal.timeout(15000) }).then(function (r) {
-            return r.text().then(function (text) {
-              if (mine !== turn) return;
-              p.status = r.status; p.answer = text; emit('answer');
-            });
-          }).catch(function () { if (mine === turn) { p.status = 0; p.answer = ''; emit('fail'); } });
+        ask: function (url) { request('GET', url); },
+        remove: function (url) { request('DELETE', url); },
+        send: function (how, data, url) {
+          var isData = data !== null && typeof data === 'object', type = p.format;
+          var text = !isData ? str(data) : type === 'form' ? form(data) : JSON.stringify(data);
+          if (type === 'auto') {
+            type = 'text/plain';
+            if (isData) type = 'application/json';
+            else if (/^\s*[[{]/.test(text)) { try { JSON.parse(text); type = 'application/json'; } catch (e) { /* just text */ } }
+          }
+          request(how, url, text, type === 'form' ? 'application/x-www-form-urlencoded' : type);
         },
-        // Reads inside a JSON answer: "main.temp" or "items.1.name" (lists count from 1).
+        sendFile: function (how, file, url) {
+          var m = /^data:([^;,]*)([^,]*),([^]*)$/.exec(str(file));
+          if (!m) { host_error('Choose a photo or file to send first.'); return; }
+          var text = /;base64/i.test(m[2]) ? atob(m[3]) : unescape(m[3]), bytes = new Uint8Array(text.length);
+          for (var i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i);
+          var blob = new Blob([bytes], { type: m[1] || 'application/octet-stream' });
+          if (p.format !== 'form') { request(how, url, blob, blob.type); return; }
+          var body = new FormData(); // the browser writes the header for this one
+          body.append('file', blob, 'file.' + (blob.type.split('/')[1] || 'bin').replace('jpeg', 'jpg').replace(/\W.*/, ''));
+          request(how, url, body);
+        },
+        header: function (name, value) { // an empty value takes the header away
+          name = str(name).trim();
+          var lines = str(p.headers).split('\n').filter(function (l) { return l.trim() && l.split(':')[0].trim().toLowerCase() !== name.toLowerCase(); });
+          if (str(value) !== '') lines.push(name + ': ' + str(value).replace(/\s*\n\s*/g, ' '));
+          p.headers = lines.join('\n');
+        },
+        // Reads inside a JSON or XML answer: "main.temp" or "items.1.name" (lists count from 1).
         pick: function (path) {
-          var v; try { v = JSON.parse(p.answer); } catch (e) { return ''; }
+          var v, one = false; try { v = JSON.parse(p.answer); } catch (e) { v = xml(p.answer); one = true; }
           str(path).split('.').forEach(function (k) {
+            if (one && k === '1' && v !== undefined && !Array.isArray(v)) return; // XML cannot say that one thing is a list
             if (v === null || typeof v !== 'object') { v = undefined; return; }
             if (Array.isArray(v)) v = v[Number(k) - 1];
             else v = Object.prototype.hasOwnProperty.call(v, k) ? v[k] : undefined;
           });
           return v === undefined || v === null ? '' : typeof v === 'object' && !Array.isArray(v) ? JSON.stringify(v) : v;
+        },
+        // The words in every <h1>, or anything else CSS can name, such as ".price".
+        every: function (tag) {
+          var isXml = /xml/.test(p.type) && !/html/.test(p.type), found;
+          try { found = new DOMParser().parseFromString(p.answer, isXml ? 'text/xml' : 'text/html').querySelectorAll(str(tag)); }
+          catch (e) { throw new Error('"' + str(tag) + '" is not the name of a tag.'); }
+          return [].map.call(found, function (e) { return e.textContent.trim(); });
+        },
+        readXml: function (text) { return xml(text) || {}; },
+        readHtml: function (text) { return new DOMParser().parseFromString(str(text), 'text/html').body.textContent; },
+        form: form,
+        code: function (how, text) { try { return how === 'on' ? encodeURIComponent(str(text)) : decodeURIComponent(str(text).replace(/\+/g, ' ')); } catch (e) { return str(text); } }
+      }, stop: function () { over = true; live.slice().forEach(function (c) { c.abort(); }); } };
+    },
+    BluetoothClient: function (p, emit, host) { return wire(p, emit, host, true); },
+    Serial: function (p, emit, host) { return wire(p, emit, host, false); },
+    BluetoothLE: function (p, emit, host) {
+      var link = null, known = null;
+      p.available = 'bluetooth' in navigator;
+      function drop() { if (link) link.stop(); link = null; p.connected = false; }
+      function send(act, service, characteristic, format, value) {
+        if (!p.connected) { host_error('Connect to a Bluetooth device first.'); return; }
+        link.send({ act: act, service: str(service), characteristic: str(characteristic), format: format, value: Array.isArray(value) ? value.map(str) : str(value) });
+      }
+      function full(id) { // 180F is short for 0000180f-0000-1000-8000-00805f9b34fb
+        id = str(id).trim().toLowerCase();
+        if (/^(0x)?[0-9a-f]{4}$/.test(id)) return '0000' + id.slice(-4) + '-0000-1000-8000-00805f9b34fb';
+        ['getService', 'getCharacteristic'].forEach(function (f) { try { id = BluetoothUUID[f](id); } catch (e) { /* not that kind of name */ } });
+        return id;
+      }
+      function chars(service) { var s = (known || []).find(function (x) { return x.id === full(service); }); return s ? s.characteristics : []; }
+      return { apply: function () {}, call: {
+        connect: function () {
+          drop();
+          link = host.link('ble', { name: str(p.name), services: str(p.services), timeout: num(p.timeout, 10), again: !!p.again }, function (d) {
+            if (d.open) {
+              known = d.services; p.found = (known || []).map(function (s) { return s.id; });
+              p.connected = true; p.device = str(d.name); p.problem = ''; emit('connected');
+            } else if (d.closed) { p.connected = false; emit('lost'); }
+            else if (d.problem) { if (!d.still) p.connected = false; p.problem = d.problem; emit('fail'); }
+            else {
+              p.service = d.service; p.characteristic = d.characteristic;
+              if (d.written) emit('written'); else { p.value = d.value; emit('value'); }
+            }
+          });
+        },
+        disconnect: drop,
+        read: function (s, c, format) { send('read', s, c, format); },
+        write: function (value, format, s, c) { send('write', s, c, format, value); },
+        listen: function (s, c, format) { send('listen', s, c, format); },
+        unlisten: function (s, c) { send('unlisten', s, c); },
+        can: function (what, s, c) { return !known || chars(s).some(function (x) { return x.id === full(c) && x[what]; }); },
+        inside: function (s) { return chars(s).map(function (x) { return x.id; }); }
+      }, stop: drop };
+    },
+    ActivityStarter: function (p, emit, host) {
+      var link = null, away = 0; // 1 after opening something, 2 when this page is hidden
+      function seen() {
+        if (document.hidden) { if (away) away = 2; } else if (away === 2) { away = 0; emit('back'); }
+      }
+      document.addEventListener('visibilitychange', seen);
+      function go(url, android) {
+        if (link) link.stop();
+        away = 0;
+        link = host.link('open', { url: url, android: android }, function (d) {
+          if (d.problem) { p.problem = d.problem; emit('fail'); return; }
+          p.problem = ''; away = document.hidden ? 2 : 1; emit('opened');
+        });
+      }
+      return { apply: function () {}, call: {
+        open: function (url) { p.uri = str(url); go(p.uri.trim(), false); },
+        start: function () {
+          var uri = str(p.uri).trim(), set = function (name, v) { v = str(v).trim(); return v ? name + '=' + encodeURIComponent(v).replace(/%2F/g, '/') + ';' : ''; };
+          var pack = str(p.package).trim(), cls = str(p.activity).trim(), action = str(p.action).trim();
+          var extras = str(p.extras).split('\n').map(function (l) { var i = l.indexOf('='); return i < 1 ? '' : set('S.' + encodeURIComponent(l.slice(0, i).trim()), l.slice(i + 1)); }).join('');
+          if (uri && !pack && !cls && !extras && !str(p.type).trim() && (!action || action === 'android.intent.action.VIEW')) { go(uri, false); return; }
+          if (!pack && !cls && !action) { host_error('Give the ActivityStarter a link, an app package or an action first.'); return; }
+          // Chrome on Android turns an intent: link into a real Android intent.
+          var m = /^([a-z][a-z0-9+.-]*):([^]*)$/i.exec(uri);
+          go('intent:' + (m ? m[2] : uri) + '#Intent;' + set('scheme', m && m[1]) + set('action', action || 'android.intent.action.' + (uri ? 'VIEW' : 'MAIN')) + set('type', p.type) +
+            set('package', pack) + (cls && pack ? set('component', pack + '/' + cls) : '') + extras + 'end', true);
         }
-      }, stop: function () { turn++; } };
+      }, stop: function () { document.removeEventListener('visibilitychange', seen); if (link) link.stop(); link = null; } };
     },
     AccelerometerSensor: function (p, emit, host) {
       var usual = null, last = 0, beat = pace(p, emit);
@@ -467,6 +629,67 @@ function SupertechRuntime() {
     var maps = SupertechMaps({ make: make, str: str, num: num, error: function (m) { host_error(m); } });
     Object.assign(parts, maps.parts); CSS += maps.css;
   }
+  /* BluetoothClient and Serial: bytes go both ways through host.link, see links.js. */
+  function wire(p, emit, host, bluetooth) {
+    var link = null, store = [], line = [], most = 65536, words = null;
+    p.available = 'serial' in navigator;
+    function drop() { if (link) link.stop(); link = null; p.connected = false; }
+    function text(bytes) { return new TextDecoder().decode(new Uint8Array(bytes)); }
+    function send(bytes) {
+      if (!p.connected) { host_error('Connect to a device first.'); return; }
+      link.send({ bytes: Array.from(bytes) });
+    }
+    function letters(v) { return new TextEncoder().encode(Array.isArray(v) ? v.join('\n') : str(v)); }
+    function message(m) { p.message = m; emit('receive'); }
+    function hear(bytes) {
+      var end = num(p.ends, 10);
+      store = store.concat(bytes).slice(-most); // for the "next" blocks; very old bytes are forgotten
+      if (end < 0) { var part = words.decode(new Uint8Array(bytes), { stream: true }); if (part) message(part); return; }
+      bytes.forEach(function (b) {
+        if (b !== end) { if (line.length < most) line.push(b); return; }
+        if (end === 10 && line[line.length - 1] === 13) line.pop(); // Arduino's println sends both
+        var done = line; line = []; message(text(done));
+      });
+    }
+    function take(count) { // -1 reads one whole message
+      count = Math.round(num(count, 0));
+      if (count > 0) return store.splice(0, count);
+      if (count === 0) return store.splice(0);
+      var i = store.indexOf(num(p.ends, 10)); if (i < 0) return num(p.ends, 10) < 0 ? store.splice(0) : [];
+      var all = store.splice(0, i + 1).slice(0, -1);
+      if (num(p.ends, 10) === 10 && all[all.length - 1] === 13) all.pop();
+      return all;
+    }
+    return { apply: function () {}, call: {
+      connect: function () {
+        drop(); store = []; line = []; words = new TextDecoder();
+        link = host.link('wire', { bluetooth: bluetooth, uuid: str(p.uuid), speed: num(p.speed, 9600), ends: num(p.ends, 10) }, function (d) {
+          if (d.bytes) { hear(d.bytes); return; }
+          p.connected = !!d.open; p.problem = str(d.problem);
+          emit(d.open ? 'connected' : d.closed ? 'lost' : 'fail');
+        });
+      },
+      disconnect: drop,
+      sendLine: function (v) { send(letters(str(v) + '\n')); },
+      sendText: function (v) { send(letters(v)); },
+      sendNumber: function (n, size) {
+        var bytes = [], count = num(str(size).slice(1), 1); n = Math.round(num(n, 0));
+        for (var i = 0; i < count; i++) { bytes.push(((n % 256) + 256) % 256); n = Math.floor(n / 256); }
+        send(p.highFirst ? bytes.reverse() : bytes);
+      },
+      sendBytes: function (list) { send((Array.isArray(list) ? list : str(list).split(/[\s,]+/).filter(Boolean)).map(function (n) { return Math.round(num(n, 0)) & 255; })); },
+      waiting: function () { return store.length; },
+      getText: function (count) { return text(take(count)); },
+      getBytes: take,
+      getNumber: function (size) { // empty when it has not all come yet
+        var count = num(str(size).slice(1), 1), n = 0;
+        if (store.length < count) return '';
+        var bytes = take(count); if (!p.highFirst) bytes.reverse();
+        bytes.forEach(function (b) { n = n * 256 + b; });
+        return size[0] === 'i' && bytes[0] > 127 ? n - Math.pow(256, count) : n;
+      }
+    }, stop: drop };
+  }
   function tidy(v) { return Math.round(v * 100) / 100 || 0; } // two decimals, and never -0
   /* A sensor with an `on` setting. host.sense starts it and gives back a way to stop it. */
   function sensor(p, emit, host, kind, use, beat) {
@@ -631,11 +854,13 @@ function SupertechRuntime() {
     function fire(id, event) {
       if (!depth) steps = 0;
       depth++;
-      (handlers[id + '.' + event] || []).forEach(function (fn) {
+      var list = handlers[id + '.' + event] || [];
+      list.forEach(function (fn) {
         try { fn(); } catch (err) { host.error(err.message); }
       });
       if (depth === 1) at = null;
       depth--;
+      return list.length > 0;
     }
     function show(id, quiet) {
       if (!roots[id]) throw new Error('A block points to a screen that no longer exists.');
@@ -649,7 +874,7 @@ function SupertechRuntime() {
       return live[id];
     }
     project.parts.forEach(function (part) {
-      live[part.id] = create(part, function (event) { fire(part.id, event); }, host);
+      live[part.id] = create(part, function (event) { return fire(part.id, event); }, host);
     });
     // A second pass, because a box can come after the parts inside it.
     project.parts.forEach(function (part) {
@@ -700,23 +925,30 @@ function SupertechPage(project, code, mode, saved) {
   var host = mode === 'preview'
     ? 'var mem=' + safe(saved || {}) + ';var host={load:function(k){return mem[k]},' +
       'save:function(k,v){mem[k]=v;parent.postMessage({Supertech:"save",key:k,value:v},"*")},' +
-      'file:function(name,text){parent.postMessage({Supertech:"file",name:name,text:text},"*")},' +
+      'file:function(name,text,type){parent.postMessage({Supertech:"file",name:name,text:text,type:type},"*")},' +
       'error:function(m,b){parent.postMessage({Supertech:"error",message:m,block:b},"*")},' +
       // The builder page runs the sensors, camera and location for us. See sensors.js.
       'sense:function(kind,options,cb){var id=++asked;live[id]=cb;parent.postMessage({Supertech:"sense",id:id,kind:kind,options:options},"*");' +
-      'return function(){delete live[id];parent.postMessage({Supertech:"unsense",id:id},"*")}}};var asked=0,live={};' +
+      'return function(){delete live[id];parent.postMessage({Supertech:"unsense",id:id},"*")}},' +
+      // Bluetooth, USB and other apps go through the builder page too. See links.js.
+      'link:function(kind,options,cb){var id=++asked;live[id]=cb;parent.postMessage({Supertech:"link",id:id,kind:kind,options:options},"*");' +
+      'return{send:function(m){parent.postMessage({Supertech:"linksend",id:id,data:m},"*")},stop:function(){delete live[id];parent.postMessage({Supertech:"unlink",id:id},"*")}}}};var asked=0,live={};' +
       'addEventListener("message",function(e){if(e.source!==parent||!e.data||!live[e.data.SupertechSense])return;' +
       'live[e.data.SupertechSense](e.data.data)});'
     : 'var pre=' + safe('Supertech-app:' + project.id + ':') + ';var host={' +
       'load:function(k){try{return JSON.parse(localStorage.getItem(pre+k))}catch(e){return null}},' +
       'save:function(k,v){try{localStorage.setItem(pre+k,JSON.stringify(v))}catch(e){}},' +
       'error:function(m){console.error(m)},' +
-      'file:function(name,text){var a=document.createElement("a");a.href=URL.createObjectURL(new Blob([text],{type:"application/geo+json"}));a.download=name;a.click();setTimeout(function(){URL.revokeObjectURL(a.href)},5000)},' +
-      'sense:function(kind,options,cb){return sensors.start(kind,options,cb)}};var sensors=(' + SupertechSensors.toString() + ')(document.body);';
+      'file:function(name,text,type){var a=document.createElement("a");a.href=URL.createObjectURL(new Blob([text],{type:type||"application/geo+json"}));a.download=name;a.click();setTimeout(function(){URL.revokeObjectURL(a.href)},5000)},' +
+      'sense:function(kind,options,cb){return sensors.start(kind,options,cb)},' +
+      'link:function(kind,options,cb){return links.start(kind,options,cb)}};var sensors=(' + SupertechSensors.toString() + ')(document.body);';
   if (mode === 'export' && project.parts.some(function (p) { return p.type === 'BarcodeScanner'; })) {
     host = '/* Barcode reader: @zxing/library, https://github.com/zxing-js/library, Apache License 2.0 */' + SupertechBarcodes.toString() + ';' + host;
   }
   var has = function (test) { return project.parts.some(function (p) { return PARTS[p.type] && test(p.type); }); };
+  if (mode === 'export' && has(function (t) { return /^(BluetoothClient|BluetoothLE|Serial|ActivityStarter)$/.test(t); })) {
+    host += 'var links=(' + SupertechLinks.toString() + ')(document.body);';
+  }
   if (has(function (t) { return PARTS[t].group === 'Maps'; })) host = SupertechMaps.toString() + ';' + host;
   if (has(function (t) { return t === 'Map'; }) && typeof SupertechMapLibrary === 'function') {
     host = '/*! MapLibre GL JS, https://github.com/maplibre/maplibre-gl-js, 3-Clause BSD licence */' + SupertechMapLibrary.toString() + ';' + host;
