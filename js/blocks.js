@@ -19,14 +19,14 @@ window.SupertechBlocks = (function () {
       return list.length ? list.map(function (p) { return [p.name, p.id]; }) : [['(none)', 'none']];
     });
   }
-  /* Every marker and shape on a map, for "distance to" blocks. */
-  function shapeMenu() {
+  /* Every marker and shape on a map, or every sprite on a Sketchpad, for blocks that name another one. */
+  function shapeMenu(on) {
     return new Blockly.FieldDropdown(function () {
-      var list = project ? project.parts.filter(function (p) { return PARTS[p.type] && PARTS[p.type].within && !PARTS[p.type].box; }) : [];
+      var list = project ? project.parts.filter(function (p) { return PARTS[p.type] && PARTS[p.type].within && PARTS[p.type].within.indexOf(on) >= 0 && !PARTS[p.type].box; }) : [];
       return list.length ? list.map(function (p) { return [p.name, p.id]; }) : [['(none)', 'none']];
     });
   }
-  /* An action's starting value is text, a number, { menu: choices } or { shapes: true }. */
+  /* An action's starting value is text, a number, { menu: choices } or { shapes: 'Map' }. */
   function isMenu(v) { return v !== null && typeof v === 'object'; }
   function screenMenu() {
     return new Blockly.FieldDropdown(function () {
@@ -95,7 +95,7 @@ window.SupertechBlocks = (function () {
         var self = this;
         this.appendDummyInput().appendField(partMenu(type), 'PART').appendField(m.label);
         m.args.forEach(function (a) {
-          if (isMenu(a[2])) self.appendDummyInput().appendField(a[1]).appendField(a[2].shapes ? shapeMenu() : new Blockly.FieldDropdown(a[2].menu), a[2].shapes ? 'SHAPE' : a[0]);
+          if (isMenu(a[2])) self.appendDummyInput().appendField(a[1]).appendField(a[2].shapes ? shapeMenu(a[2].shapes) : new Blockly.FieldDropdown(a[2].menu), a[2].shapes ? 'SHAPE' : a[0]);
           else self.appendValueInput(a[0]).appendField(a[1]);
         });
         this.setInputsInline(true); this.setColour(def.color);
