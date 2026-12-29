@@ -2,6 +2,7 @@
  * blocks.js - turns the PARTS list into Blockly blocks, and blocks into code.
  *
  * For every part type it makes:  on_Type_event, set_Type, get_Type, call_Type_method
+ * and the same four for "any" part of that type, such as set_any_Type, plus part_Type and every_Type.
  * Blocks store a part's id, not its name, so renaming a part never breaks a program.
  */
 window.SupertechBlocks = (function () {
@@ -53,6 +54,58 @@ window.SupertechBlocks = (function () {
   }, function (b, g) {
     return 'app.on(' + q('screen:' + b.getFieldValue('SCREEN')) + ', "open", function () {\n' + g.statementToCode(b, 'DO') + '});\n';
   });
+  define('on_screen_return', function () {
+    this.appendDummyInput().appendField('when screen').appendField(screenMenu(), 'SCREEN').appendField('is back, after another screen closes');
+    this.appendStatementInput('DO');
+    this.setColour('#1B1B3A');
+    this.setTooltip('Use “from the closed screen” in here to get the value that the other screen sent back.');
+  }, function (b, g) {
+    return 'app.on(' + q('screen:' + b.getFieldValue('SCREEN')) + ', "return", function () {\n' + g.statementToCode(b, 'DO') + '});\n';
+  });
+  define('on_screen_back', function () {
+    this.appendDummyInput().appendField('when the phone’s Back is pressed on screen').appendField(screenMenu(), 'SCREEN');
+    this.appendStatementInput('DO');
+    this.setColour('#1B1B3A');
+    this.setTooltip('Without this block, Back closes the screen. With it, only the blocks inside run.');
+  }, function (b, g) {
+    return 'app.on(' + q('screen:' + b.getFieldValue('SCREEN')) + ', "back", function () {\n' + g.statementToCode(b, 'DO') + '});\n';
+  });
+  define('on_screen_denied', function () {
+    this.appendDummyInput().appendField('when a permission is refused');
+    this.appendStatementInput('DO');
+    this.setColour('#1B1B3A');
+    this.setTooltip('Runs when the person does not let the app use the camera, microphone, location or NFC.');
+  }, function (b, g) {
+    return 'app.on("screen", "denied", function () {\n' + g.statementToCode(b, 'DO') + '});\n';
+  });
+  define('go_screen_with', function () {
+    this.appendValueInput('VALUE').appendField('go to screen').appendField(screenMenu(), 'SCREEN').appendField('with start value');
+    this.setPreviousStatement(true); this.setNextStatement(true); this.setColour('#1B1B3A');
+  }, function (b, g) { return 'app.show(' + q(b.getFieldValue('SCREEN')) + ', ' + (g.valueToCode(b, 'VALUE', NONE) || '""') + ');\n'; });
+  define('close_screen', function () {
+    this.appendDummyInput().appendField('close this screen');
+    this.setPreviousStatement(true); this.setNextStatement(true); this.setColour('#1B1B3A');
+    this.setTooltip('Goes back to the screen that opened this one. On the first screen it closes the app.');
+  }, function () { return 'app.close();\n'; });
+  define('close_screen_with', function () {
+    this.appendValueInput('VALUE').appendField('close this screen and send back');
+    this.setPreviousStatement(true); this.setNextStatement(true); this.setColour('#1B1B3A');
+  }, function (b, g) { return 'app.close(' + (g.valueToCode(b, 'VALUE', NONE) || '""') + ');\n'; });
+  define('close_app', function () {
+    this.appendDummyInput().appendField('close the app');
+    this.setPreviousStatement(true); this.setNextStatement(true); this.setColour('#1B1B3A');
+  }, function () { return 'app.quit();\n'; });
+  define('screen_value', function () {
+    this.appendDummyInput().appendField(new Blockly.FieldDropdown([['start value of this screen', 'start'], ['value from the closed screen', 'result'], ['name of the closed screen', 'closed'],
+      ['start text from the web link', 'text'], ['permission that was refused', 'denied'], ['name of this screen', 'name'], ['version of this app', 'version']]), 'WHAT');
+    this.setOutput(true); this.setColour('#1B1B3A');
+    this.setTooltip('The start text comes from the end of the app’s link: my-app.html?start=hello');
+  }, function (b) { return ['app.screen(' + q(b.getFieldValue('WHAT')) + ')', CALL]; });
+  define('title_screen', function () {
+    this.appendValueInput('VALUE').appendField('set title of screen').appendField(screenMenu(), 'SCREEN').appendField('to');
+    this.setPreviousStatement(true); this.setNextStatement(true); this.setColour('#1B1B3A');
+    this.setTooltip('The title shows when “Show a title bar” is on in the screen settings.');
+  }, function (b, g) { return 'app.title(' + q(b.getFieldValue('SCREEN')) + ', ' + (g.valueToCode(b, 'VALUE', NONE) || '""') + ');\n'; });
   define('go_screen', function () {
     this.appendDummyInput().appendField('go to screen').appendField(screenMenu(), 'SCREEN');
     this.setPreviousStatement(true); this.setNextStatement(true); this.setColour('#1B1B3A');
@@ -61,7 +114,28 @@ window.SupertechBlocks = (function () {
   Object.keys(PARTS).forEach(function (type) {
     var def = PARTS[type];
 
+    /* Which part a block works on: a menu, or for the "any" blocks a slot to put a part in. */
+    function which(b, g, any) { return any ? 'app.one(' + (g.valueToCode(b, 'WHICH', NONE) || '""') + ', ' + q(type) + ')' : q(b.getFieldValue('PART')); }
+    define('part_' + type, function () {
+      this.appendDummyInput().appendField('the part').appendField(partMenu(type), 'PART');
+      this.setOutput(true); this.setColour(def.color);
+      this.setTooltip('Put this in a list, or in an “any ' + type + '” block.');
+    }, function (b) { return [q(b.getFieldValue('PART')), ATOMIC]; });
+    define('every_' + type, function () {
+      this.appendDummyInput().appendField('list of every ' + type);
+      this.setOutput(true); this.setColour(def.color);
+    }, function () { return ['app.every(' + q(type) + ')', CALL]; });
+
     (def.events || []).forEach(function (ev) {
+      define('on_any_' + type + '_' + ev[0], function () {
+        this.appendDummyInput().appendField('when any ' + type).appendField(new Blockly.FieldVariable('part'), 'VAR').appendField(ev[1]);
+        this.appendDummyInput().appendField('no other block did it:').appendField(new Blockly.FieldVariable('unhandled'), 'FRESH');
+        this.appendStatementInput('DO');
+        this.setColour(def.color);
+        this.setTooltip('The first name is the part it happened to. The second is true if that part has no “when” block of its own for this.');
+      }, function (b, g) {
+        return 'app.any(' + q(type) + ', ' + q(ev[0]) + ', function (' + g.getVariableName(b.getFieldValue('VAR')) + ', ' + g.getVariableName(b.getFieldValue('FRESH')) + ') {\n' + g.statementToCode(b, 'DO') + '});\n';
+      });
       define('on_' + type + '_' + ev[0], function () {
         this.appendDummyInput().appendField('when').appendField(partMenu(type), 'PART').appendField(ev[1]);
         this.appendStatementInput('DO');
@@ -76,35 +150,42 @@ window.SupertechBlocks = (function () {
     var menu = function (list) {
       return new Blockly.FieldDropdown(list.map(function (p) { return [p.label.toLowerCase(), p.key]; }));
     };
-    if (writable.length) define('set_' + type, function () {
-      this.appendValueInput('VALUE').appendField('set').appendField(partMenu(type), 'PART')
-        .appendField(menu(writable), 'PROP').appendField('to');
-      this.setPreviousStatement(true); this.setNextStatement(true); this.setColour(def.color);
-    }, function (b, g) {
-      return 'app.set(' + q(b.getFieldValue('PART')) + ', ' + q(b.getFieldValue('PROP')) + ', ' + (g.valueToCode(b, 'VALUE', NONE) || '""') + ');\n';
-    });
-    if (readable.length) define('get_' + type, function () {
-      this.appendDummyInput().appendField(partMenu(type), 'PART').appendField(menu(readable), 'PROP');
-      this.setOutput(true); this.setColour(def.color);
-    }, function (b) {
-      return ['app.get(' + q(b.getFieldValue('PART')) + ', ' + q(b.getFieldValue('PROP')) + ')', CALL];
-    });
-
-    (def.methods || []).forEach(function (m) {
-      define('call_' + type + '_' + m.key, function () {
-        var self = this;
-        this.appendDummyInput().appendField(partMenu(type), 'PART').appendField(m.label);
-        m.args.forEach(function (a) {
-          if (isMenu(a[2])) self.appendDummyInput().appendField(a[1]).appendField(a[2].shapes ? shapeMenu(a[2].shapes) : new Blockly.FieldDropdown(a[2].menu), a[2].shapes ? 'SHAPE' : a[0]);
-          else self.appendValueInput(a[0]).appendField(a[1]);
-        });
-        this.setInputsInline(true); this.setColour(def.color);
-        if (m.returns) this.setOutput(true);
-        else { this.setPreviousStatement(true); this.setNextStatement(true); }
+    [false, true].forEach(function (any) {
+      var mid = any ? 'any_' : '';
+      if (writable.length) define('set_' + mid + type, function () {
+        if (any) {
+          this.appendValueInput('WHICH').appendField('set any ' + type).appendField(menu(writable), 'PROP').appendField('of part');
+          this.appendValueInput('VALUE').appendField('to'); this.setInputsInline(true);
+        } else this.appendValueInput('VALUE').appendField('set').appendField(partMenu(type), 'PART').appendField(menu(writable), 'PROP').appendField('to');
+        this.setPreviousStatement(true); this.setNextStatement(true); this.setColour(def.color);
       }, function (b, g) {
-        var args = m.args.map(function (a) { return isMenu(a[2]) ? q(b.getFieldValue(a[2].shapes ? 'SHAPE' : a[0])) : g.valueToCode(b, a[0], NONE) || q(a[2]); });
-        var code = 'app.call(' + [q(b.getFieldValue('PART')), q(m.key)].concat(args).join(', ') + ')';
-        return m.returns ? [code, CALL] : code + ';\n';
+        return 'app.set(' + which(b, g, any) + ', ' + q(b.getFieldValue('PROP')) + ', ' + (g.valueToCode(b, 'VALUE', NONE) || '""') + ');\n';
+      });
+      if (readable.length) define('get_' + mid + type, function () {
+        if (any) this.appendValueInput('WHICH').appendField('any ' + type).appendField(menu(readable), 'PROP').appendField('of part');
+        else this.appendDummyInput().appendField(partMenu(type), 'PART').appendField(menu(readable), 'PROP');
+        this.setOutput(true); this.setColour(def.color);
+      }, function (b, g) {
+        return ['app.get(' + which(b, g, any) + ', ' + q(b.getFieldValue('PROP')) + ')', CALL];
+      });
+
+      (def.methods || []).forEach(function (m) {
+        define('call_' + mid + type + '_' + m.key, function () {
+          var self = this;
+          if (any) { this.appendValueInput('WHICH').appendField('any ' + type + ', part'); this.appendDummyInput().appendField(m.label); }
+          else this.appendDummyInput().appendField(partMenu(type), 'PART').appendField(m.label);
+          m.args.forEach(function (a) {
+            if (isMenu(a[2])) self.appendDummyInput().appendField(a[1]).appendField(a[2].shapes ? shapeMenu(a[2].shapes) : new Blockly.FieldDropdown(a[2].menu), a[2].shapes ? 'SHAPE' : a[0]);
+            else self.appendValueInput(a[0]).appendField(a[1]);
+          });
+          this.setInputsInline(true); this.setColour(def.color);
+          if (m.returns) this.setOutput(true);
+          else { this.setPreviousStatement(true); this.setNextStatement(true); }
+        }, function (b, g) {
+          var args = m.args.map(function (a) { return isMenu(a[2]) ? q(b.getFieldValue(a[2].shapes ? 'SHAPE' : a[0])) : g.valueToCode(b, a[0], NONE) || q(a[2]); });
+          var code = 'app.call(' + [which(b, g, any), q(m.key)].concat(args).join(', ') + ')';
+          return m.returns ? [code, CALL] : code + ';\n';
+        });
       });
     });
   });
@@ -131,25 +212,27 @@ window.SupertechBlocks = (function () {
   }
   function toolbox() {
     var used = Object.keys(PARTS).filter(function (t) { return project.parts.some(function (p) { return p.type === t; }); });
-    var mine = used.map(function (type) {
-      var def = PARTS[type], items = [];
-      (def.events || []).forEach(function (e) { items.push({ kind: 'block', type: 'on_' + type + '_' + e[0] }); });
-      if (Blockly.Blocks['set_' + type]) items.push({ kind: 'block', type: 'set_' + type });
-      if (Blockly.Blocks['get_' + type]) items.push({ kind: 'block', type: 'get_' + type });
+    var mine = used.map(function (type) { return shelf(type, ''); });
+    function shelf(type, mid) { // mid is 'any_' for the blocks that work on any part of a type
+      var def = PARTS[type], items = mid ? [{ kind: 'block', type: 'part_' + type }, { kind: 'block', type: 'every_' + type }] : [];
+      (def.events || []).forEach(function (e) { items.push({ kind: 'block', type: 'on_' + mid + type + '_' + e[0] }); });
+      if (Blockly.Blocks['set_' + type]) items.push({ kind: 'block', type: 'set_' + mid + type });
+      if (Blockly.Blocks['get_' + type]) items.push({ kind: 'block', type: 'get_' + mid + type });
       (def.methods || []).forEach(function (m) {
         var inputs = {};
         m.args.forEach(function (a) { if (!isMenu(a[2])) inputs[a[0]] = shadow(a[2]); });
-        items.push({ kind: 'block', type: 'call_' + type + '_' + m.key, inputs: inputs });
+        items.push({ kind: 'block', type: 'call_' + mid + type + '_' + m.key, inputs: inputs });
       });
-      (def.extraBlocks || []).forEach(function (t) { items.push({ kind: 'block', type: t }); });
-      return { kind: 'category', name: type, colour: def.color, contents: items };
-    });
+      if (!mid) (def.extraBlocks || []).forEach(function (t) { items.push({ kind: 'block', type: t }); });
+      return { kind: 'category', name: mid ? 'Any ' + type : type, colour: def.color, contents: items };
+    }
     function cat(name, colour, types) {
       return { kind: 'category', name: name, colour: colour, contents: types.map(function (t) {
         return typeof t === 'string' ? { kind: 'block', type: t } : Object.assign({ kind: 'block' }, t);
       }) };
     }
-    return { kind: 'categoryToolbox', contents: [cat('Screens', '#1B1B3A', ['on_screen_start', 'on_screen_open', 'go_screen'])].concat(mine, [
+    return { kind: 'categoryToolbox', contents: [cat('Screens', '#1B1B3A', ['on_screen_start', 'on_screen_open', 'go_screen', { type: 'go_screen_with', inputs: { VALUE: shadow('hello') } }, 'screen_value',
+      'close_screen', { type: 'close_screen_with', inputs: { VALUE: shadow('done') } }, 'on_screen_return', 'on_screen_back', { type: 'title_screen', inputs: { VALUE: shadow('My title') } }, 'on_screen_denied', 'close_app'])].concat(mine, [
       { kind: 'sep' },
       cat('Logic', '#1565C0', ['controls_if', { type: 'controls_if', extraState: { hasElse: true } }, 'logic_compare', 'logic_operation', 'logic_negate', 'logic_boolean']),
       cat('Loops', '#2E7D32', [{ type: 'controls_repeat_ext', inputs: { TIMES: shadow(5) } }, 'controls_whileUntil',
@@ -160,7 +243,8 @@ window.SupertechBlocks = (function () {
       cat('Colours', '#C2185B', ['pick_colour']),
       cat('Lists', '#6D4C41', ['lists_create_with', 'lists_length', 'lists_getIndex', 'lists_setIndex', 'lists_indexOf']),
       { kind: 'category', name: 'Variables', colour: '#AD5A00', custom: 'VARIABLE' },
-      { kind: 'category', name: 'Functions', colour: '#8E24AA', custom: 'PROCEDURE' }
+      { kind: 'category', name: 'Functions', colour: '#8E24AA', custom: 'PROCEDURE' },
+      { kind: 'category', name: 'Any part of a type', colour: '#37474F', contents: used.length ? used.map(function (type) { return shelf(type, 'any_'); }) : [{ kind: 'label', text: 'Add a part first.' }] }
     ]) };
   }
 
@@ -173,7 +257,7 @@ window.SupertechBlocks = (function () {
   return {
     theme: theme,
     use: function (p) { project = p; },
-    toolbox: toolbox,
+    toolbox: toolbox, define: define,
     /* Only event blocks and functions become code; loose blocks are ignored. */
     code: function (ws) {
       gen.init(ws);

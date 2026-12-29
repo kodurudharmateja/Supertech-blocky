@@ -26,9 +26,10 @@
     { key: 'font', label: 'Font', kind: 'choice', value: fonts[0][1], options: fonts, blocks: false }
   ];
   var special = {
-    Button: [N('textSize', 'Text size', 17)].concat(words),
+    Button: [N('textSize', 'Text size', 17), { key: 'image', label: 'Picture behind the text', kind: 'image', value: '' }].concat(words),
+    ContactPicker: [N('textSize', 'Text size', 17)].concat(words), PhoneNumberPicker: [N('textSize', 'Text size', 17)].concat(words),
     Label: words.concat(B('filled', 'Fill background', false), C('back', 'Background colour', '#ffc531'), N('lineGap', 'Line height', 1.4)),
-    TextBox: [N('textSize', 'Text size', 16), N('most', 'Most letters', 200),
+    TextBox: [N('textSize', 'Text size', 16), N('most', 'Most letters', 200), Object.assign(B('several', 'More than one line', false), { blocks: false }), B('locked', 'Read only', false),
       { key: 'typing', label: 'Type of text', kind: 'choice', value: 'text', blocks: false,
         options: [['Anything', 'text'], ['Number', 'number'], ['Email', 'email'], ['Phone', 'tel'], ['Hidden letters', 'password']] }].concat(words),
     ListPicker: [N('textSize', 'Text size', 17)].concat(words), FilePicker: [N('textSize', 'Text size', 17)].concat(words),

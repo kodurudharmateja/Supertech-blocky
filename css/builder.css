@@ -100,3 +100,7 @@ dialog h3 { margin: 20px 0 10px; font-size: 20px; }
 .steps ol { margin: 8px 0 12px; padding-left: 22px; }
 .steps li { margin-bottom: 6px; }
 .steps textarea { width: 100%; margin-top: 8px; font: 13px/1.4 monospace; }
+
+.work .second { margin-top: 28px; }
+.app-icon { width: 72px; height: 72px; border-radius: 14px; border: 1px solid var(--line); }
+.field.wide .btn { justify-self: start; padding: 6px 14px; }

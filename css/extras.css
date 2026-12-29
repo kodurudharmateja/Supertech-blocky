@@ -4,7 +4,7 @@
 .none { color: var(--soft); padding: 10px 12px; margin: 0; }
 #blocks-view { display: flex; flex-direction: column; }
 #blocks-view #workspace { flex: 1; min-height: 0; height: auto; }
-.find-bar { position: relative; padding: 10px 16px; background: var(--mist); }
+.find-bar { position: relative; display: flex; gap: 10px; padding: 10px 16px; background: var(--mist); }
 .found { position: absolute; z-index: 90; left: 16px; right: 16px; top: 56px; max-height: 340px; overflow: auto; background: #fff; border: 1.5px solid var(--ink); border-radius: 8px; }
 .found button { display: flex; gap: 12px; align-items: center; width: 100%; min-height: 44px; padding: 6px 12px; border: 0; border-bottom: 1px solid var(--line); background: #fff; text-align: left; }
 .found button:hover, .found button:focus { background: var(--sky); }
@@ -23,3 +23,13 @@
 .help-tabs button[aria-pressed=true] { background: var(--ink); border-color: var(--ink); color: #fff; }
 #help-blocks { height: 270px; margin: 12px 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 @media (max-width: 820px) { .guide { left: 16px; } #blocks-view { height: 80vh; } }
+.find-bar .btn { flex: none; padding: 6px 14px; }
+#backpack-list { list-style: none; padding: 0; margin: 12px 0; max-height: 240px; overflow: auto; }
+#backpack-list li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+#backpack-list strong, #backpack-list small { display: block; overflow-wrap: anywhere; }
+#backpack-list small { color: var(--soft); }
+#backpack-list li > div, #project-list li > div { display: flex; flex: none; gap: 6px; }
+#backpack-list .btn, #project-list .btn { padding: 6px 12px; }
+#backpack p { margin: 8px 0; }
+#backpack input[type=file] { position: absolute; opacity: 0; width: 1px; height: 1px; }
+#backpack label:focus-within { outline: 3px solid var(--pink); outline-offset: 2px; }
