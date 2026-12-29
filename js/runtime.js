@@ -46,7 +46,7 @@ function SupertechRuntime() {
   function make(tag, cls) { var e = document.createElement(tag); if (cls) e.className = cls; return e; }
 
   /*
-   * One function per part. Each receives (props, emit) and returns:
+   * One function per part. Each receives (props, emit, host, part id) and returns:
    *   el    the element to show (leave out for invisible parts)
    *   apply (key, value) called when a property changes
    *   call  { methodName: function }  for action blocks
@@ -275,13 +275,158 @@ function SupertechRuntime() {
         }
       }, stop: function () { turn++; } };
     },
-    Location: function (p, emit, host) {
-      return { apply: function () {}, call: { find: function () {
-        host.locate(function (place) {
-          if (!place) { emit('fail'); return; }
-          p.latitude = place.latitude; p.longitude = place.longitude; emit('found');
+    AccelerometerSensor: function (p, emit, host) {
+      var usual = null, last = 0, beat = pace(p, emit);
+      return sensor(p, emit, host, 'motion', function (d) {
+        var now = Date.now(), limit = { gentle: 5, hard: 20 }[p.force] || 13;
+        p.x = tidy(d.x); p.y = tidy(d.y); p.z = tidy(d.z);
+        // A shake is a reading far away from the usual one.
+        usual = usual || { x: d.x, y: d.y, z: d.z };
+        var far = Math.max(Math.abs(d.x - usual.x), Math.abs(d.y - usual.y), Math.abs(d.z - usual.z));
+        ['x', 'y', 'z'].forEach(function (k) { usual[k] += (d[k] - usual[k]) * 0.1; });
+        beat();
+        if (far > limit && now - last >= num(p.rest, 0.4) * 1000) { last = now; emit('shake'); }
+      }, beat);
+    },
+    GyroscopeSensor: function (p, emit, host) {
+      var beat = pace(p, emit);
+      return sensor(p, emit, host, 'turn', function (d) { p.x = tidy(d.x); p.y = tidy(d.y); p.z = tidy(d.z); beat(); }, beat);
+    },
+    OrientationSensor: function (p, emit, host) {
+      var beat = pace(p, emit), rad = Math.PI / 180;
+      return sensor(p, emit, host, 'tilt', function (d) {
+        p.pitch = tidy(d.pitch); p.roll = tidy(d.roll); p.hasCompass = d.compass !== null;
+        if (p.hasCompass) p.compass = tidy(d.compass);
+        p.angle = d.pitch || d.roll ? tidy(Math.atan2(d.pitch, -d.roll) / rad) : 0; // the way a ball would roll
+        p.amount = tidy(1 - Math.cos(Math.min(90, Math.abs(d.pitch)) * rad) * Math.cos(Math.min(90, Math.abs(d.roll)) * rad));
+        beat();
+      }, beat);
+    },
+    MagneticFieldSensor: function (p, emit, host) {
+      var beat = pace(p, emit);
+      return sensor(p, emit, host, 'magnet', function (d) {
+        p.x = tidy(d.x); p.y = tidy(d.y); p.z = tidy(d.z); p.strength = tidy(Math.hypot(d.x, d.y, d.z));
+        beat();
+      }, beat);
+    },
+    LightSensor: function (p, emit, host) {
+      var beat = pace(p, emit), last = [];
+      return sensor(p, emit, host, 'light', function (d) {
+        p.lux = d.lux; last.push(d.lux); if (last.length > 10) last.shift();
+        p.average = tidy(last.reduce(function (a, b) { return a + b; }, 0) / last.length);
+        beat();
+      }, beat);
+    },
+    Pedometer: function (p, emit, host, id) {
+      var usual = 9.8, smooth = 0, up = false, last = 0, row = 0, key = 'steps of ' + id;
+      var view = sensor(p, emit, host, 'motion', function (d) {
+        // Each step is one bump in the size of the force, after taking gravity away.
+        var size = Math.hypot(d.x, d.y, d.z), now = Date.now();
+        usual += (size - usual) * 0.02; smooth += (size - usual - smooth) * 0.3;
+        if (smooth < 0.3) up = false;
+        if (up || smooth < 1 || now - last < 250) return;
+        up = true;
+        var gap = (now - last) / 1000; last = now;
+        if (gap <= Math.max(0.3, num(p.timeout, 2))) { p.seconds = tidy(p.seconds + gap); row++; } else row = 1;
+        p.steps++; p.distance = tidy(p.distance + num(p.stride, 0.73));
+        emit('step');
+        if (row >= 4) { p.walkSteps += row === 4 ? 4 : 1; emit('walk'); } // a few in a row means walking
+      });
+      var old = host.load && host.load(key);
+      if (old) ['steps', 'walkSteps', 'distance', 'seconds'].forEach(function (k) { p[k] = num(old[k], 0); });
+      view.call = {
+        start: function () { p.on = true; view.apply('on'); }, stop: function () { p.on = false; view.apply('on'); },
+        reset: function () { p.steps = p.walkSteps = p.distance = p.seconds = row = 0; },
+        save: function () { host.save(key, { steps: p.steps, walkSteps: p.walkSteps, distance: p.distance, seconds: p.seconds }); }
+      };
+      return view;
+    },
+    BarcodeScanner: function (p, emit, host) {
+      var stop = null;
+      function halt() { if (stop) stop(); stop = null; }
+      return { apply: function () {}, call: { scan: function () {
+        halt();
+        stop = host.sense('scan', {}, function (d) {
+          stop = null;
+          if (d.text === undefined) { emit('closed'); return; }
+          p.result = d.text; p.kind = d.kind; emit('scanned');
         });
-      } } };
+      } }, stop: halt };
+    },
+    NearField: function (p, emit, host) {
+      var reading = null, writing = null;
+      function end(f) { if (f) f(); return null; }
+      function bad(d) { if (d.problem) { p.problem = d.problem; emit('fail'); } return !!d.problem; }
+      function halt() { reading = end(reading); writing = end(writing); }
+      return { apply: function () {}, call: {
+        start: function () {
+          end(reading);
+          reading = host.sense('nfc', {}, function (d) { if (!bad(d)) { p.text = d.text; emit('tag'); } });
+        },
+        write: function (text) {
+          end(writing);
+          writing = host.sense('nfc', { write: str(text) }, function (d) { writing = null; if (!bad(d)) emit('written'); });
+        }, stop: halt
+      }, stop: halt };
+    },
+    Location: function (p, emit, host) {
+      var watch = null, once = null, turn = 0, was = null, at = 0, newest = null;
+      function take(d) {
+        if (d.problem) { p.problem = d.problem; emit('fail'); return false; }
+        p.latitude = d.latitude; p.longitude = d.longitude; p.accuracy = num(d.accuracy, 0); p.speed = num(d.speed, 0);
+        p.hasAltitude = typeof d.altitude === 'number'; p.altitude = p.hasAltitude ? d.altitude : 0;
+        return true;
+      }
+      function metres(a, b) { // distance over the round Earth
+        var r = Math.PI / 180, s = Math.pow(Math.sin((b.latitude - a.latitude) * r / 2), 2) +
+          Math.cos(a.latitude * r) * Math.cos(b.latitude * r) * Math.pow(Math.sin((b.longitude - a.longitude) * r / 2), 2);
+        return 12742000 * Math.asin(Math.min(1, Math.sqrt(s)));
+      }
+      function halt() { if (watch) watch(); watch = was = newest = null; }
+      function lookup(path, use) {
+        var mine = ++turn; // only the newest question counts
+        function fail(words) { if (mine === turn) { p.problem = words; emit('fail'); } }
+        if (!str(p.key).trim()) { host_error('Addresses need a key. Select the Location part and add one in its settings.'); return; }
+        fetch('https://api.geoapify.com/v1/geocode/' + path + '&format=json&limit=1&apiKey=' + encodeURIComponent(str(p.key).trim()), { credentials: 'omit', signal: AbortSignal.timeout(15000) })
+          .then(function (r) {
+            if (r.status === 401 || r.status === 403) { fail('The key for addresses did not work.'); return; }
+            if (!r.ok) throw new Error('no answer');
+            return r.json().then(function (all) {
+              if (mine !== turn) return;
+              var hit = all.results && all.results[0];
+              if (hit) use(hit); else fail('No address was found.');
+            });
+          }).catch(function () { fail('The address service did not answer.'); });
+      }
+      function name(lat, lon) {
+        lookup('reverse?lat=' + num(lat, 0) + '&lon=' + num(lon, 0), function (hit) { p.address = str(hit.formatted); emit('address'); });
+      }
+      return { apply: function (k) {
+        if (k !== 'follow') return;
+        halt();
+        if (p.follow && host.sense) watch = host.sense('place', { follow: true }, function (d) {
+          if (d.problem) { take(d); return; }
+          var now = Date.now(); newest = d;
+          if (was && (now - at < num(p.every, 1) * 1000 || metres(was, d) < num(p.metres, 5))) return;
+          was = d; at = now;
+          if (take(d)) emit('move');
+        });
+      }, call: {
+        find: function () {
+          if (once) once();
+          var got = function (d) { once = null; if (take(d)) emit('found'); };
+          if (newest) { // already following, so the place is known
+            var t = setTimeout(got, 0, newest); once = function () { clearTimeout(t); };
+          } else once = host.sense('place', {}, got);
+        },
+        here: function () { name(p.latitude, p.longitude); },
+        addressOf: name,
+        spot: function (text) {
+          lookup('search?text=' + encodeURIComponent(str(text)), function (hit) {
+            p.address = str(hit.formatted); p.foundLatitude = num(hit.lat, 0); p.foundLongitude = num(hit.lon, 0); emit('spot');
+          });
+        }
+      }, stop: function () { turn++; halt(); if (once) once(); once = null; } };
     },
     Timer: function (p, emit) {
       var id = null;
@@ -316,6 +461,33 @@ function SupertechRuntime() {
       } };
     }
   };
+  function tidy(v) { return Math.round(v * 100) / 100 || 0; } // two decimals, and never -0
+  /* A sensor with an `on` setting. host.sense starts it and gives back a way to stop it. */
+  function sensor(p, emit, host, kind, use, beat) {
+    var stop = null;
+    function halt() { if (stop) stop(); stop = null; if (beat) beat.stop(); }
+    return { apply: function (k) {
+      if (k !== 'on') return;
+      halt();
+      if (p.on && host.sense) stop = host.sense(kind, {}, function (d) {
+        p.available = !d.problem;
+        if (d.problem) { p.problem = d.problem; emit('fail'); } else use(d);
+      });
+      if (!stop) p.available = false;
+    }, stop: halt };
+  }
+  /* Sends "change" at most once in every p.every seconds. The last reading is never lost. */
+  function pace(p, emit) {
+    var last = 0, timer = null;
+    function send() { timer = null; last = Date.now(); emit('change'); }
+    var beat = function () {
+      if (timer) return;
+      var wait = last + Math.max(0.02, num(p.every, 0.1)) * 1000 - Date.now();
+      if (wait > 0) timer = setTimeout(send, wait); else send();
+    };
+    beat.stop = function () { clearTimeout(timer); timer = null; };
+    return beat;
+  }
   function count(v) { return Math.min(50, Math.max(1, Math.round(num(v, 1)))); }
   function box(kind, p) {
     var el = make('div', 'pt-box pt-' + kind), kids = [], table = kind === 'table', absolute = kind === 'absolute';
@@ -384,7 +556,7 @@ function SupertechRuntime() {
   /* Build one part. Used by the design preview and by run(). */
   function create(part, emit, host) {
     var props = Object.assign({}, part.props);
-    var view = parts[part.type](props, emit || function () {}, host || {});
+    var view = parts[part.type](props, emit || function () {}, host || {}, part.id);
     view.props = props;
     var ready = false, out;
     if (view.el) size(view.el, props);
@@ -521,16 +693,19 @@ function SupertechPage(project, code, mode, saved) {
     ? 'var mem=' + safe(saved || {}) + ';var host={load:function(k){return mem[k]},' +
       'save:function(k,v){mem[k]=v;parent.postMessage({Supertech:"save",key:k,value:v},"*")},' +
       'error:function(m,b){parent.postMessage({Supertech:"error",message:m,block:b},"*")},' +
-      // The builder page asks permission and looks up the place for us.
-      'locate:function(cb){waiting.push(cb);parent.postMessage({Supertech:"locate"},"*")}};var waiting=[];' +
-      'addEventListener("message",function(e){if(e.source!==parent||!e.data||!("SupertechPlace" in e.data))return;' +
-      'waiting.splice(0).forEach(function(cb){cb(e.data.SupertechPlace)})});'
+      // The builder page runs the sensors, camera and location for us. See sensors.js.
+      'sense:function(kind,options,cb){var id=++asked;live[id]=cb;parent.postMessage({Supertech:"sense",id:id,kind:kind,options:options},"*");' +
+      'return function(){delete live[id];parent.postMessage({Supertech:"unsense",id:id},"*")}}};var asked=0,live={};' +
+      'addEventListener("message",function(e){if(e.source!==parent||!e.data||!live[e.data.SupertechSense])return;' +
+      'live[e.data.SupertechSense](e.data.data)});'
     : 'var pre=' + safe('Supertech-app:' + project.id + ':') + ';var host={' +
       'load:function(k){try{return JSON.parse(localStorage.getItem(pre+k))}catch(e){return null}},' +
       'save:function(k,v){try{localStorage.setItem(pre+k,JSON.stringify(v))}catch(e){}},' +
       'error:function(m){console.error(m)},' +
-      'locate:function(cb){if(!navigator.geolocation)return cb(null);navigator.geolocation.getCurrentPosition(' +
-      'function(p){cb({latitude:p.coords.latitude,longitude:p.coords.longitude})},function(){cb(null)},{timeout:15000})}};';
+      'sense:function(kind,options,cb){return sensors.start(kind,options,cb)}};var sensors=(' + SupertechSensors.toString() + ')(document.body);';
+  if (mode === 'export' && project.parts.some(function (p) { return p.type === 'BarcodeScanner'; })) {
+    host = '/* Barcode reader: @zxing/library, https://github.com/zxing-js/library, Apache License 2.0 */' + SupertechBarcodes.toString() + ';' + host;
+  }
   var title = project.name.replace(/&/g, '&amp;').replace(/</g, '&lt;');
   return '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">' +
     '<meta name="viewport" content="width=device-width,initial-scale=1"><title>' + title + '</title>' +
