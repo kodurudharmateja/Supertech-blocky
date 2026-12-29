@@ -10,6 +10,16 @@ function SupertechRuntime() {
     '.pt-app{display:flex;flex-wrap:wrap;align-content:flex-start;gap:10px;padding:14px;min-height:100%;box-sizing:border-box;font:16px/1.4 system-ui,sans-serif;color:#1b1b3a}' +
     '.pt-app *{box-sizing:border-box}' +
     '.pt-full{flex:0 0 100%}.pt-half{flex:0 0 calc(50% - 5px)}.pt-full,.pt-half{min-width:0}' +
+    '.pt-auto,.pt-px{flex:0 0 auto;min-width:0;max-width:100%}.pt-app .pt-auto{width:auto!important}.pt-app .pt-px{width:var(--wide)!important}' +
+    // Layout boxes. Their direct children are parts (or, in the builder, slots around parts).
+    '.pt-box{display:flex;gap:var(--gap);background-size:cover;background-position:center}.pt-box>*{min-width:0}' +
+    '.pt-horizontal>.pt-full{flex:1 1 0}.pt-horizontal>.pt-half{flex:0 1 calc(50% - var(--gap)/2)}.pt-horizontal>.pt-auto{flex:0 1 auto}' +
+    '.pt-scroll-x{overflow-x:auto}.pt-app .pt-scroll-x>.pt-full{flex:0 0 auto;width:auto!important}.pt-scroll-x>.pt-half,.pt-scroll-x>.pt-auto{flex-shrink:0}.pt-scroll-x>*{max-width:none}' +
+    '.pt-vertical{flex-direction:column}.pt-vertical>*{flex:0 0 auto}.pt-scroll-y{overflow-y:auto}' +
+    '.pt-table{display:grid}.pt-table>*{align-self:center}.pt-table>.pt-auto,.pt-table>.pt-px{justify-self:start}' +
+    '.pt-app .pt-vertical>.pt-full,.pt-app .pt-table>.pt-full{width:100%!important}.pt-app .pt-vertical>.pt-half,.pt-app .pt-table>.pt-half{width:50%!important}' +
+    '.pt-absolute{position:relative}.pt-absolute>*{position:absolute}.pt-app .pt-absolute>.pt-full{width:calc(100% - var(--left,0px))!important}.pt-app .pt-absolute>.pt-half{width:50%!important}' +
+    '.pt-bar.pt-auto{min-width:120px}.pt-noimg{padding:0 12px}' +
     '.pt-app button.pt-btn{width:100%;min-height:46px;border:0;border-radius:10px;font:600 17px system-ui,sans-serif;padding:8px 12px;cursor:pointer;overflow-wrap:anywhere}' +
     '.pt-app button.pt-btn:active{transform:translateY(1px);filter:brightness(.92)}' +
     '.pt-text{white-space:pre-wrap;overflow-wrap:anywhere;min-height:1.4em}' +
@@ -41,8 +51,15 @@ function SupertechRuntime() {
    *   apply (key, value) called when a property changes
    *   call  { methodName: function }  for action blocks
    *   stop  clean-up
+   *   box   { add, place } for layout boxes that hold other parts
    */
   var parts = {
+    HorizontalArrangement: function (p) { return box('horizontal', p); },
+    VerticalArrangement: function (p) { return box('vertical', p); },
+    HorizontalScrollArrangement: function (p) { return box('horizontal pt-scroll-x', p); },
+    VerticalScrollArrangement: function (p) { return box('vertical pt-scroll-y', p); },
+    TableArrangement: function (p) { return box('table', p); },
+    AbsoluteArrangement: function (p) { return box('absolute', p); },
     Button: function (p, emit) {
       var el = make('button', 'pt-btn');
       el.type = 'button';
@@ -299,6 +316,47 @@ function SupertechRuntime() {
       } };
     }
   };
+  function count(v) { return Math.min(50, Math.max(1, Math.round(num(v, 1)))); }
+  function box(kind, p) {
+    var el = make('div', 'pt-box pt-' + kind), kids = [], table = kind === 'table', absolute = kind === 'absolute';
+    var down = /^vertical/.test(kind), scroll = /scroll/.test(kind);
+    function grid() { // a part outside the grid makes the grid bigger, so it is never lost
+      var most = function (key, n) { return kids.reduce(function (m, k) { return Math.max(m, count(k[key])); }, count(n)); };
+      el.style.gridTemplateColumns = 'repeat(' + most('column', p.columns) + ',minmax(0,1fr))';
+      el.style.gridTemplateRows = 'repeat(' + most('row', p.rows) + ',auto)';
+    }
+    function place(node, q) { // put one child where its settings say
+      if (table) { node.style.gridColumn = count(q.column); node.style.gridRow = count(q.row); grid(); }
+      if (absolute) {
+        node.style.left = num(q.left, 0) + 'px'; node.style.top = num(q.top, 0) + 'px';
+        node.style.setProperty('--left', num(q.left, 0) + 'px');
+      }
+    }
+    return { el: el, box: { place: place, add: function (node, q) { kids.push(q); el.append(node); place(node, q); } },
+      apply: function (k, v) {
+        if (k === 'height') {
+          var tall = num(v, 0) > 0 ? num(v, 0) : absolute ? 240 : 0;
+          el.style.height = tall ? tall + 'px' : '';
+          if (!scroll) el.style.overflow = tall ? 'hidden' : '';
+        }
+        if (k === 'gap') el.style.setProperty('--gap', Math.max(0, num(v, 10)) + 'px');
+        // "safe" keeps the first parts reachable when the box is too small
+        if (k === 'alignX') el.style[down ? 'alignItems' : 'justifyContent'] = 'safe ' + (v === 'center' ? v : 'flex-' + v);
+        if (k === 'alignY') el.style[down ? 'justifyContent' : 'alignItems'] = 'safe ' + (v === 'center' ? v : 'flex-' + v);
+        if (k === 'image' || k === 'filled' || k === 'back') { // a new colour clears the picture, so set it again
+          var src = p_src({ source: p.image });
+          el.style.backgroundImage = src ? 'url("' + src.replace(/["\\\n\r]/g, encodeURIComponent) + '")' : '';
+          el.style.backgroundSize = 'cover'; el.style.backgroundPosition = 'center';
+        }
+        if (table && (k === 'columns' || k === 'rows')) grid();
+      } };
+  }
+  /* Give an element the width its settings ask for. The builder uses this for its slots too. */
+  function size(node, p) {
+    node.classList.remove('pt-full', 'pt-half', 'pt-auto', 'pt-px');
+    node.classList.add('pt-' + (/^(half|auto|px)$/.test(p.width) ? p.width : 'full'));
+    if (p.width === 'px') node.style.setProperty('--wide', Math.max(1, num(p.wide, 120)) + 'px');
+  }
   function p_src(p) {
     var s = str(p.source);
     return /^(https?:|data:image\/)/i.test(s) ? s : '';
@@ -328,7 +386,8 @@ function SupertechRuntime() {
     var props = Object.assign({}, part.props);
     var view = parts[part.type](props, emit || function () {}, host || {});
     view.props = props;
-    if (view.el) view.el.classList.add(props.width === 'half' ? 'pt-half' : 'pt-full');
+    var ready = false, out;
+    if (view.el) size(view.el, props);
         // Extra settings and events from options.js
     if (view.el) {
       var hold, on = function (name, fn) { view.el.addEventListener(name, fn); };
@@ -364,12 +423,17 @@ function SupertechRuntime() {
     }
     function set(k, v) {
       props[k] = v;
+      if (k === 'wide' && ready) props.width = 'px'; // a block asked for an exact width
       if (view.el) restyle(k, v);
+      if (ready && view.el && k === 'wide') size(view.el, props);
+      if (ready && out.parent && (k === 'left' || k === 'top')) out.parent.place(view.el, props);
       if (k === 'visible' && view.el) view.el.style.display = v ? '' : 'none';
       view.apply(k, v);
     }
     Object.keys(props).forEach(function (k) { set(k, props[k]); });
-    return { el: view.el, props: props, set: set, call: view.call || {}, stop: view.stop || function () {} };
+    ready = true;
+    out = { el: view.el, props: props, set: set, call: view.call || {}, stop: view.stop || function () {}, box: view.box, parent: null };
+    return out;
   }
 
   /* Run a whole project inside `mount`. */
@@ -407,7 +471,13 @@ function SupertechRuntime() {
     }
     project.parts.forEach(function (part) {
       live[part.id] = create(part, function (event) { fire(part.id, event); }, host);
-      if (live[part.id].el) (roots[part.screen] || roots[project.screens[0].id]).append(live[part.id].el);
+    });
+    // A second pass, because a box can come after the parts inside it.
+    project.parts.forEach(function (part) {
+      var me = live[part.id], up = part.parent && live[part.parent];
+      if (!me.el) return;
+      if (up && up.box) { me.parent = up.box; up.box.add(me.el, me.props); }
+      else (roots[part.screen] || roots[project.screens[0].id]).append(me.el);
     });
 
     // This object is what generated block code talks to.
@@ -440,7 +510,7 @@ function SupertechRuntime() {
     return { stop: function () { Object.keys(live).forEach(function (id) { live[id].stop(); }); Object.keys(roots).forEach(function (id) { roots[id].remove(); }); } };
   }
 
-  return { css: CSS, create: create, run: run };
+  return { css: CSS, create: create, run: run, size: size };
 }
 
 /* Make a complete HTML page that runs a project. mode: 'preview' or 'export'. */
