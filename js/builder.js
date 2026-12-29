@@ -657,6 +657,11 @@
       if (allowed.file && e.data.type) download(called, e.data.text, String(e.data.type)); // an answer saved by a Web part
       else if (allowed.file) download(called.replace(/(\.geojson)?$/, '.geojson'), String(e.data.text), 'application/geo+json');
     }
+    if (e.data.Supertech === 'sheet' && running) { // only shared Google Sheets, and never as the person who is signed in
+      var tellSheet = function (data) { if (frame.isConnected) frame.contentWindow.postMessage({ SupertechSense: Number(e.data.id), data: data }, '*'); };
+      if (!/^https:\/\/docs\.google\.com\/spreadsheets\/d\/[\w/-]+\?/.test(String(e.data.url))) { tellSheet({}); return; }
+      fetch(String(e.data.url), { credentials: 'omit' }).then(function (r) { return r.text().then(function (t) { tellSheet({ ok: r.ok, text: t }); }); }).catch(function () { tellSheet({}); });
+    }
     if (e.data.Supertech === 'forget' && project.memory) { delete project.memory[String(e.data.key)]; changed(); }
     if (e.data.Supertech === 'save') { project.memory = project.memory || {}; project.memory[String(e.data.key)] = e.data.value; changed(); }
   });
