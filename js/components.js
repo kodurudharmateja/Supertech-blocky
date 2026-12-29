@@ -70,11 +70,44 @@
   var shapeMethods = [
     { key: 'moveTo', label: 'move to', args: latLon },
     { key: 'distanceTo', label: 'metres to', returns: true, args: latLon.concat([['how', 'from its', from]]) },
-    { key: 'distanceToShape', label: 'metres to', returns: true, args: [['other', '', { shapes: true }], ['how', 'measured from the', from]] },
+    { key: 'distanceToShape', label: 'metres to', returns: true, args: [['other', '', { shapes: 'Map' }], ['how', 'measured from the', from]] },
     { key: 'showInfo', label: 'show its title', args: [] }, { key: 'hideInfo', label: 'hide its title', args: [] }];
   var onShapes = [['featuretap', 'has a shape tapped'], ['featurehold', 'has a shape held'], ['featurestart', 'has a shape start to be dragged'], ['featuredrag', 'has a shape dragged'], ['featurestop', 'has a shape dropped']];
   var looks = [['title', 'title'], ['description', 'description'], ['visible', 'visible'], ['can be dragged', 'draggable'], ['fill colour', 'fill'], ['fill opacity', 'fillOpacity'],
     ['line colour', 'stroke'], ['line thickness', 'strokeWidth'], ['latitude', 'latitude'], ['longitude', 'longitude'], ['radius', 'radius'], ['points', 'points'], ['picture', 'image']];
+
+  /* Shared by the Sketchpad and its sprites. */
+  var drawn = { menu: [['filled', 'fill'], ['only the line', 'line']] };
+  var flung = [read('flingSpeed', 'Fling speed (pixels a millisecond)'), read('flingHeading', 'Fling direction'), read('flingX', 'Fling speed x'), read('flingY', 'Fling speed y')];
+  var moves = 'It goes on a Sketchpad, which is 320 wide. Direction 0 is right, 90 is up, 180 is left. Set a speed to make it move, and use “bounce” when it reaches an edge.';
+  var motion = [
+    { key: 'x', label: 'x', kind: 'number', value: 160 }, { key: 'y', label: 'y', kind: 'number', value: 130 },
+    { key: 'speed', label: 'Speed (pixels each step)', kind: 'number', value: 0 }, { key: 'every', label: 'Seconds for a step', kind: 'number', value: 0.02 },
+    { key: 'heading', label: 'Direction', kind: 'number', value: 0 }, { key: 'z', label: 'Layer (higher is in front)', kind: 'number', value: 1 },
+    { key: 'on', label: 'Moves and bumps into others', kind: 'bool', value: true }, { key: 'draggable', label: 'People can drag it', kind: 'bool', value: false }];
+  var spriteReads = [read('other', 'Name of the other sprite', ''), read('edge', 'Edge it reached', ''),
+    read('touchX', 'Touch x'), read('touchY', 'Touch y'), read('lastX', 'Previous x'), read('lastY', 'Previous y'), read('startX', 'Start x'), read('startY', 'Start y')].concat(flung);
+  var spriteEvents = [['hit', 'bumps into another sprite'], ['apart', 'moves away from another sprite'], ['edge', 'reaches an edge'],
+    ['tap', 'is tapped'], ['down', 'is touched'], ['up', 'is let go'], ['drag', 'is dragged'], ['fling', 'is flung']];
+  var otherSprite = [['other', '', { shapes: 'Sketchpad' }]];
+  var spriteMethods = [
+    { key: 'bounce', label: 'bounce off', args: [['edge', '', { menu: [['the edge it reached', 'last'], ['the top', 'top'], ['the bottom', 'bottom'], ['the left', 'left'], ['the right', 'right']] }]] },
+    { key: 'moveTo', label: 'move to', args: [['x', 'x', 160], ['y', 'y', 130]] }, { key: 'moveToPoint', label: 'move to', args: [['at', 'point', '160, 130']] },
+    { key: 'pointAt', label: 'point at', args: [['x', 'x', 160], ['y', 'y', 0]] }, { key: 'pointTo', label: 'point at', args: otherSprite },
+    { key: 'touching', label: 'is touching', returns: true, args: otherSprite }, { key: 'into', label: 'move back onto the paper', args: [] }];
+
+  /* Shared by List, ListPicker, Notice and Translator. */
+  var row = [['text', '', 'New row'], ['detail', 'second line', ''], ['picture', 'picture', '']];
+  function rowProps(name) {
+    return [
+      { key: 'items', label: name + ', one per line', kind: 'long', value: 'First\nSecond\nThird' },
+      { key: 'details', label: 'Second lines, one per line', kind: 'long', value: '' }, { key: 'pictures', label: 'Picture links, one per line', kind: 'long', value: '' },
+      { key: 'search', label: 'Show a search box', kind: 'bool', value: false },
+      { key: 'rowColor', label: 'Row text colour', kind: 'color', value: '#1b1b3a' }, { key: 'rowBack', label: 'Row colour', kind: 'color', value: '#ffffff' }];
+  }
+  var cancels = ['cancel', '', { menu: [['can be cancelled', 'yes'], ['must answer', 'no']] }];
+  var tongues = [['English', 'en'], ['Hindi', 'hi'], ['Telugu', 'te'], ['Tamil', 'ta'], ['Bengali', 'bn'], ['Marathi', 'mr'], ['Gujarati', 'gu'], ['Kannada', 'kn'], ['Malayalam', 'ml'], ['Punjabi', 'pa'], ['Urdu', 'ur'],
+    ['Arabic', 'ar'], ['Chinese', 'zh-CN'], ['French', 'fr'], ['German', 'de'], ['Indonesian', 'id'], ['Italian', 'it'], ['Japanese', 'ja'], ['Korean', 'ko'], ['Portuguese', 'pt'], ['Russian', 'ru'], ['Spanish', 'es'], ['Turkish', 'tr'], ['Vietnamese', 'vi']];
 
   window.PARTS = {
     Button: {
@@ -123,22 +156,52 @@
         { key: 'alt', label: 'Description', kind: 'text', value: '' },
         { key: 'height', label: 'Height', kind: 'number', value: 160 }, width, visible]
     },
+    /* The Sketchpad and what moves on it are in games.js. */
     Sketchpad: {
-      group: 'Media', about: 'A surface to draw on', color: '#00838F', icon: '✎',
+      group: 'Drawing and games', about: 'Paper for drawings and games', color: '#00838F', icon: '✎', box: true, carries: true,
+      note: 'The paper is always 320 wide inside, on every phone. x goes right and y goes down, from the top left corner.',
       props: [
         { key: 'ink', label: 'Ink colour', kind: 'color', value: '#c2185b' },
         { key: 'thickness', label: 'Line thickness', kind: 'number', value: 6 },
+        { key: 'letters', label: 'Size of written words', kind: 'number', value: 18 },
+        { key: 'textAlign', label: 'Words go', kind: 'choice', value: 'left', options: [['Right of the point', 'left'], ['Both sides of it', 'center'], ['Left of the point', 'right']], blocks: false },
         { key: 'fill', label: 'Paper colour', kind: 'color', value: '#ffffff' },
-        { key: 'height', label: 'Height', kind: 'number', value: 260, blocks: false }, width,
-        { key: 'x', label: 'Touch x', kind: 'hidden', value: 0 },
-        { key: 'y', label: 'Touch y', kind: 'hidden', value: 0 },
-        { key: 'lastX', label: 'Previous x', kind: 'hidden', value: 0 },
-        { key: 'lastY', label: 'Previous y', kind: 'hidden', value: 0 }, visible],
-      events: [['touch', 'is touched'], ['drag', 'is dragged on']],
+        { key: 'image', label: 'Background picture', kind: 'image', value: '' },
+        { key: 'height', label: 'Height', kind: 'number', value: 260 }, width,
+        { key: 'wiggle', label: 'Movement that is still a tap', kind: 'number', value: 4 },
+        { key: 'outside', label: 'Follow drags off the paper', kind: 'bool', value: true },
+        read('x', 'Touch x'), read('y', 'Touch y'), read('lastX', 'Previous x'), read('lastY', 'Previous y'), read('startX', 'Start x'), read('startY', 'Start y'),
+        read('sprite', 'Name of the touched sprite', '')].concat(flung, [visible]),
+      events: [['touch', 'is touched'], ['drag', 'is dragged on'], ['tap', 'is tapped'], ['up', 'is let go'], ['fling', 'is flung']],
       methods: [
         { key: 'line', label: 'draw line', args: [['x1', 'from x', 0], ['y1', 'y', 0], ['x2', 'to x', 100], ['y2', 'y', 100]] },
         { key: 'dot', label: 'draw dot', args: [['x', 'at x', 50], ['y', 'y', 50], ['r', 'size', 5]] },
+        { key: 'circle', label: 'draw circle', args: [['x', 'at x', 160], ['y', 'y', 130], ['r', 'radius', 50], ['how', '', drawn]] },
+        { key: 'arc', label: 'draw arc in the box', args: [['left', 'left', 60], ['top', 'top', 60], ['right', 'right', 260], ['bottom', 'bottom', 200], ['start', 'from angle', 0], ['sweep', 'turning', 90],
+          ['middle', '', { menu: [['like a slice', 'yes'], ['just the curve', 'no']] }], ['how', '', drawn]] },
+        { key: 'shape', label: 'draw shape', args: [['points', 'with corners', '160, 30; 260, 200; 60, 200'], ['how', '', drawn]] },
+        { key: 'write', label: 'write', args: [['text', '', 'Hello'], ['x', 'at x', 20], ['y', 'y', 40], ['angle', 'tilted', 0]] },
+        { key: 'paint', label: 'colour one point', args: [['x', 'x', 50], ['y', 'y', 50], ['colour', 'with', '#c2185b']] },
+        { key: 'pixel', label: 'colour', returns: true, args: [['what', '', { menu: [['of the drawing', 'paper'], ['with sprites', 'all']] }], ['x', 'at x', 50], ['y', 'y', 50]] },
+        { key: 'picture', label: 'as a picture', returns: true, args: [] },
+        { key: 'save', label: 'save', args: [['name', 'in a file named', 'drawing.png']] },
         { key: 'clear', label: 'wipe clean', args: [] }]
+    },
+    Ball: {
+      group: 'Drawing and games', about: 'A ball that moves and bounces', color: '#00838F', icon: '●', within: ['Sketchpad'], note: moves,
+      props: [{ key: 'radius', label: 'Radius', kind: 'number', value: 12 }, { key: 'color', label: 'Colour', kind: 'color', value: '#c2185b' }].concat(motion,
+        [{ key: 'origin', label: 'x and y are its', kind: 'choice', value: 'middle', options: [['Middle', 'middle'], ['Top left corner', 'corner']], blocks: false }], spriteReads, [visible]),
+      events: spriteEvents, methods: spriteMethods
+    },
+    ImageSprite: {
+      group: 'Drawing and games', about: 'A picture that moves', color: '#00838F', icon: '☻', within: ['Sketchpad'], note: moves,
+      props: [
+        { key: 'picture', label: 'Picture', kind: 'image', value: '' },
+        { key: 'spriteWidth', label: 'Width (0 = fit)', kind: 'number', value: 60 }, { key: 'spriteHeight', label: 'Height (0 = fit)', kind: 'number', value: 0 }].concat(motion, [
+        { key: 'rotates', label: 'Turns to face its direction', kind: 'bool', value: false },
+        { key: 'originX', label: 'Its x is measured at (0 left, 1 right)', kind: 'number', value: 0.5 }, { key: 'originY', label: 'Its y is measured at (0 top, 1 bottom)', kind: 'number', value: 0.5 },
+        { key: 'animated', label: 'Play animated GIFs', kind: 'bool', value: true }], spriteReads, [visible]),
+      events: spriteEvents, methods: spriteMethods.concat({ key: 'restart', label: 'start the animation again', args: [] })
     },
     Stars: {
       group: 'Choices', about: 'Lets people give a rating', color: '#F9A825', icon: '★',
@@ -165,11 +228,26 @@
     },
     List: {
       group: 'Choices', about: 'Rows people can tap', color: '#283593', icon: '☰',
+      note: 'The first second line and the first picture go with the first row, and so on.',
+      props: rowProps('Rows').concat([
+        { key: 'several', label: 'People can choose several', kind: 'bool', value: false },
+        { key: 'pickColor', label: 'Chosen row colour', kind: 'color', value: '#dfe3f5' }, { key: 'rowSize', label: 'Text size', kind: 'number', value: 16 },
+        read('chosen', 'Tapped row', ''), read('detail', 'Second line of the tapped row', ''), read('position', 'Tapped position'), read('all', 'All chosen rows', ''), width, visible]),
+      events: [['choose', 'row is tapped']],
+      methods: [
+        { key: 'add', label: 'add row', args: row }, { key: 'insert', label: 'insert', args: [['at', 'at position', 1]].concat(row) },
+        { key: 'remove', label: 'remove row', args: [['at', 'at position', 1]] }, { key: 'choose', label: 'choose row', args: [['at', 'at position (0 = none)', 1]] },
+        { key: 'read', label: '', returns: true, args: [['what', '', { menu: [['words', 'text'], ['second line', 'detail'], ['picture', 'picture']] }], ['at', 'of row', 1]] },
+        { key: 'count', label: 'number of rows', returns: true, args: [] }]
+    },
+    ListPicker: {
+      group: 'Choices', about: 'A button that opens a full list', color: '#283593', icon: '≡',
       props: [
-        { key: 'items', label: 'Rows, one per line', kind: 'long', value: 'First\nSecond\nThird' },
-        { key: 'chosen', label: 'Tapped row', kind: 'hidden', value: '' },
-        { key: 'position', label: 'Tapped position', kind: 'hidden', value: 0 }, width, visible],
-      events: [['choose', 'row is tapped']]
+        { key: 'text', label: 'Text', kind: 'text', value: 'Choose' }, { key: 'title', label: 'Title of the list', kind: 'text', value: '' }].concat(rowProps('Choices'), [
+        { key: 'fill', label: 'Button colour', kind: 'color', value: '#4527a0' }, { key: 'color', label: 'Button text colour', kind: 'color', value: '#ffffff' },
+        read('chosen', 'Chosen', ''), read('detail', 'Second line of the chosen', ''), read('position', 'Chosen position'), width, visible]),
+      events: [['before', 'is about to open'], ['choose', 'choice is made'], ['closed', 'is closed without a choice']],
+      methods: [{ key: 'open', label: 'open', args: [] }, { key: 'add', label: 'add choice', args: row }]
     },
     DateBox: {
       group: 'Choices', about: 'Picks a day', color: '#AD1457', icon: '31',
@@ -191,19 +269,98 @@
         { key: 'value', label: 'Filled (0 to 100)', kind: 'number', value: 40 },
         { key: 'color', label: 'Bar colour', kind: 'color', value: '#c2185b' }, width, visible]
     },
+    CircularProgress: {
+      group: 'Basics', about: 'A circle that spins while you wait', color: '#2E7D32', icon: '◌',
+      props: [{ key: 'color', label: 'Colour', kind: 'color', value: '#c2185b' }, { key: 'size', label: 'Size', kind: 'number', value: 48 }, width, visible]
+    },
+    WebViewer: {
+      group: 'Basics', about: 'Shows a web page in the app', color: '#0277BD', icon: '◫',
+      note: 'Many websites, such as Google and Facebook, do not allow other pages to show them, and then this stays empty. Some websites only work in the exported app, because Play is locked down. In your own page, AppInventor.setWebViewString("hello") sends a message to the app.',
+      props: [
+        { key: 'home', label: 'Link to a web page', kind: 'text', value: 'https://' },
+        { key: 'html', label: 'Or write your own page (HTML)', kind: 'long', value: '' },
+        { key: 'height', label: 'Height', kind: 'number', value: 300 },
+        { key: 'string', label: 'Message', kind: 'text', value: '' },
+        { key: 'devices', label: 'Page may use camera, microphone, location', kind: 'bool', value: false, blocks: false },
+        read('url', 'Link it was sent to', ''), read('title', 'Title of my own page', ''), width, visible],
+      events: [['begin', 'starts to open a page'], ['loaded', 'has opened a page'], ['message', 'gets a message from the page']],
+      methods: [
+        { key: 'go', label: 'open', args: [['url', 'link', 'https://']] }, { key: 'home', label: 'go to its first page', args: [] },
+        { key: 'back', label: 'go back', args: [] }, { key: 'forward', label: 'go forward', args: [] },
+        { key: 'can', label: '', returns: true, args: [['way', '', { menu: [['can go back', 'back'], ['can go forward', 'forward']] }]] },
+        { key: 'reload', label: 'open the page again', args: [] }, { key: 'stop', label: 'close the page', args: [] },
+        { key: 'run', label: 'run JavaScript in my own page', args: [['js', '', 'document.body.style.background = "gold"']] }]
+    },
     Photo: {
       group: 'Media', about: 'Takes or picks a photo', color: '#6A1B9A', icon: '◉',
       props: [
         { key: 'text', label: 'Button text', kind: 'text', value: 'Add a photo' },
         { key: 'picture', label: 'Photo', kind: 'hidden', value: '' }, width, visible],
-      events: [['take', 'has a new photo']]
+      events: [['take', 'has a new photo'], ['closed', 'is closed without a photo']],
+      methods: [{ key: 'open', label: 'open', args: [['how', '', { menu: [['the camera', 'back'], ['the selfie camera', 'front'], ['saved photos', 'pick']] }]] }]
+    },
+    FilePicker: {
+      group: 'Media', about: 'Picks any file', color: '#6A1B9A', icon: '🗀',
+      note: 'Nothing is uploaded. “File” can go into a Picture, Music or Video part, or be sent with a Web part.',
+      props: [
+        { key: 'text', label: 'Button text', kind: 'text', value: 'Choose a file' },
+        { key: 'accept', label: 'Kind of file', kind: 'choice', value: '', options: [['Any', ''], ['Pictures', 'image/*'], ['Sound', 'audio/*'], ['Video', 'video/*'], ['Text and CSV', 'text/*,.csv,.json'], ['PDF', 'application/pdf'], ['My own kinds', 'own']], blocks: false },
+        { key: 'own', label: 'Kinds, such as .docx, .zip', kind: 'text', value: '', blocks: false, when: ['accept', 'own'] },
+        { key: 'most', label: 'Largest size in MB', kind: 'number', value: 10 },
+        { key: 'fill', label: 'Button colour', kind: 'color', value: '#4527a0' }, { key: 'color', label: 'Button text colour', kind: 'color', value: '#ffffff' },
+        read('file', 'File', ''), read('name', 'Name of the file', ''), read('type', 'Type of the file', ''), read('size', 'Size in bytes'), read('content', 'Words in the file', ''), read('problem', 'Problem', ''), width, visible],
+      events: [['before', 'is about to open'], ['pick', 'has a file'], ['closed', 'is closed without a file'], ['fail', 'cannot use the file']],
+      methods: [{ key: 'open', label: 'open', args: [] }]
+    },
+    Camcorder: {
+      group: 'Media', about: 'Records a video', color: '#6A1B9A', icon: '⦿', invisible: true,
+      note: 'Opens the camera. People can also choose a video they already have. “Video” can go into the link of a Video part.',
+      props: [
+        { key: 'camera', label: 'Camera', kind: 'choice', value: 'back', options: [['Back', 'back'], ['Front (selfie)', 'front']] },
+        { key: 'sound', label: 'Record sound too', kind: 'bool', value: true },
+        { key: 'most', label: 'Longest video in seconds (0 = no limit)', kind: 'number', value: 60 },
+        read('clip', 'Video', ''), read('seconds', 'Length in seconds'), read('problem', 'Problem', '')],
+      events: [['recorded', 'has a new video'], ['closed', 'is closed without a video'], ['fail', 'cannot record']],
+      methods: [{ key: 'record', label: 'record a video', args: [] }]
+    },
+    SoundRecorder: {
+      group: 'Media', about: 'Records sound', color: '#1565C0', icon: '🎙', invisible: true,
+      note: '“Recording” can go into the sound of a Music part.',
+      props: [
+        { key: 'most', label: 'Longest sound in seconds (0 = no limit)', kind: 'number', value: 0 },
+        read('recorded', 'Recording', ''), read('seconds', 'Length in seconds'), read('recording', 'Is recording', false), read('problem', 'Problem', '')],
+      events: [['started', 'starts recording'], ['stopped', 'stops recording'], ['recorded', 'has a new recording'], ['fail', 'cannot record']],
+      methods: [{ key: 'start', label: 'start recording', args: [] }, { key: 'stop', label: 'stop recording', args: [] }]
+    },
+    SpeechRecognizer: {
+      group: 'Media', about: 'Turns speech into text', color: '#8E24AA', icon: '🗣', invisible: true,
+      note: 'Works in Chrome, Safari and Samsung Internet. The browser may send the sound to its maker to work out the words. Elsewhere, Play lets you type what the person says.',
+      props: [
+        { key: 'language', label: 'Language (empty = the phone’s own)', kind: 'text', value: 'en-IN' },
+        { key: 'partial', label: 'Give words while speaking', kind: 'bool', value: false },
+        read('result', 'Words', ''), read('listening', 'Is listening', false), read('problem', 'Problem', '')],
+      events: [['before', 'is about to listen'], ['partial', 'hears more words'], ['text', 'has the words'], ['fail', 'cannot understand']],
+      methods: [{ key: 'listen', label: 'listen', args: [] }, { key: 'stop', label: 'stop listening', args: [] }]
+    },
+    Translator: {
+      group: 'Media', about: 'Translates between languages', color: '#8E24AA', icon: '文', invisible: true,
+      note: 'Uses MyMemory, a free service, for about 5,000 letters a day on each internet connection, so a school may share them. The text is sent to mymemory.translated.net, so do not translate private things. Other languages work too: set “to” with a block to a code such as sw for Swahili.',
+      props: [
+        { key: 'from', label: 'From', kind: 'choice', value: 'en', options: [['Work it out', '']].concat(tongues) }, { key: 'to', label: 'To', kind: 'choice', value: 'hi', options: tongues },
+        read('result', 'Translation', ''), read('status', 'Status number'), read('problem', 'Problem', '')],
+      events: [['translated', 'has a translation'], ['fail', 'cannot translate']],
+      methods: [{ key: 'translate', label: 'translate', args: [['text', '', 'Good morning']] }, { key: 'translateTo', label: 'translate', args: [['text', '', 'Good morning'], ['to', 'to', { menu: tongues }]] }]
     },
     Video: {
-      group: 'Media', about: 'Plays a video link', color: '#B71C1C', icon: '▶',
+      group: 'Media', about: 'Plays a video', color: '#B71C1C', icon: '▶',
       props: [
-        { key: 'source', label: 'Link to an .mp4 file', kind: 'text', value: '' }, width, visible],
-      events: [['finish', 'finishes']],
-      methods: [{ key: 'play', label: 'play', args: [] }, { key: 'pause', label: 'pause', args: [] }]
+        { key: 'source', label: 'Link to an .mp4 file', kind: 'text', value: '' },
+        { key: 'volume', label: 'Volume (0 to 100)', kind: 'number', value: 100 }, { key: 'loop', label: 'Repeat', kind: 'bool', value: false },
+        { key: 'controls', label: 'Show buttons', kind: 'bool', value: true },
+        read('position', 'Time in seconds'), read('seconds', 'Length in seconds'), read('playing', 'Is playing', false), width, visible],
+      events: [['ready', 'is ready to play'], ['finish', 'finishes']],
+      methods: [{ key: 'play', label: 'play', args: [] }, { key: 'pause', label: 'pause', args: [] }, { key: 'stop', label: 'stop', args: [] },
+        { key: 'seek', label: 'jump to', args: [['s', 'second', 10]] }, { key: 'full', label: 'fill the screen', args: [] }]
     },
     /* Layout boxes hold other parts. A part inside a box has `parent` set to the box's id. */
     HorizontalArrangement: {
@@ -237,9 +394,12 @@
       props: [
         { key: 'source', label: 'Sound', kind: 'audio', value: '' },
         { key: 'volume', label: 'Volume (0 to 100)', kind: 'number', value: 80 },
-        { key: 'loop', label: 'Repeat', kind: 'bool', value: false }],
-      events: [['finish', 'finishes']],
-      methods: [{ key: 'play', label: 'play', args: [] }, { key: 'pause', label: 'pause', args: [] }, { key: 'stop', label: 'stop', args: [] }]
+        { key: 'loop', label: 'Repeat', kind: 'bool', value: false },
+        { key: 'restart', label: 'Always play from the start', kind: 'bool', value: false },
+        { key: 'front', label: 'Pause when the app is hidden', kind: 'bool', value: false }, read('playing', 'Is playing', false)],
+      events: [['finish', 'finishes'], ['other', 'hears another sound start']],
+      methods: [{ key: 'play', label: 'play', args: [] }, { key: 'pause', label: 'pause', args: [] }, { key: 'stop', label: 'stop', args: [] },
+        { key: 'vibrate', label: 'vibrate the phone', args: [['seconds', 'for seconds', 0.5]] }]
     },
     Beeper: {
       group: 'Media', about: 'Plays musical notes', color: '#EF6C00', icon: '♩', invisible: true, extraBlocks: ['pick_note'],
@@ -401,9 +561,9 @@
       props: sensor([every, read('lux', 'Brightness in lux'), read('average', 'Average of the last 10')]),
       events: [['change', 'has a new reading'], cannot]
     },
-    /* Maps. A part with `within` can only go inside those parts. How it all works is in maps.js. */
+    /* Maps. A part with `within` can only go inside those parts, and a part with `carries` holds only such parts. How it all works is in maps.js. */
     Map: {
-      group: 'Maps', about: 'Shows a map of anywhere', color: '#00695C', icon: '🗺', box: true,
+      group: 'Maps', about: 'Shows a map of anywhere', color: '#00695C', icon: '🗺', box: true, carries: true,
       note: 'Needs the internet. Select the map, then drag or zoom it here to choose what people see first. The aerial picture shows fields and rivers but not houses, and is free only for apps that do not earn money.',
       props: [
         { key: 'latitude', label: 'Latitude of the middle', kind: 'number', value: 28.6129 },
@@ -450,7 +610,7 @@
         { key: 'across', label: 'Its place is at the', kind: 'choice', value: 'center', options: [['Left', 'left'], ['Centre', 'center'], ['Right', 'right']], blocks: false },
         { key: 'down', label: 'and at the', kind: 'choice', value: 'bottom', options: [['Top', 'top'], ['Middle', 'center'], ['Bottom', 'bottom']], blocks: false }], ink('#c2185b', 100, 2), [visible]),
       events: shapeEvents,
-      methods: [shapeMethods[0], { key: 'bearingTo', label: 'direction to', returns: true, args: latLon }, { key: 'bearingToShape', label: 'direction to', returns: true, args: [['other', '', { shapes: true }]] }].concat(shapeMethods.slice(1))
+      methods: [shapeMethods[0], { key: 'bearingTo', label: 'direction to', returns: true, args: latLon }, { key: 'bearingToShape', label: 'direction to', returns: true, args: [['other', '', { shapes: 'Map' }]] }].concat(shapeMethods.slice(1))
     },
     Circle: {
       group: 'Maps', about: 'A circle measured in metres', color: '#00695C', icon: '◯', within: onMap,
@@ -513,14 +673,25 @@
     },
     Speaker: {
       group: 'Media', about: 'Reads text aloud', color: '#8E24AA', icon: '♪', invisible: true,
-      props: [{ key: 'language', label: 'Language', kind: 'choice', value: 'en-IN', blocks: false,
-        options: [['English (India)', 'en-IN'], ['Hindi', 'hi-IN'], ['Tamil', 'ta-IN'], ['Bengali', 'bn-IN'], ['English (US)', 'en-US'], ['Spanish', 'es-ES'], ['French', 'fr-FR']] }],
-      methods: [{ key: 'say', label: 'say', args: [['text', '', 'Hello']] }]
+      props: [{ key: 'language', label: 'Language', kind: 'choice', value: 'en-IN',
+        options: [['English (India)', 'en-IN'], ['Hindi', 'hi-IN'], ['Tamil', 'ta-IN'], ['Telugu', 'te-IN'], ['Bengali', 'bn-IN'], ['Marathi', 'mr-IN'], ['Gujarati', 'gu-IN'], ['Kannada', 'kn-IN'], ['Malayalam', 'ml-IN'], ['English (US)', 'en-US'], ['English (UK)', 'en-GB'], ['Spanish', 'es-ES'], ['French', 'fr-FR'], ['German', 'de-DE'], ['Arabic', 'ar-SA'], ['Chinese', 'zh-CN'], ['Japanese', 'ja-JP']] },
+        { key: 'pitch', label: 'Pitch (0 to 2)', kind: 'number', value: 1 }, { key: 'speed', label: 'Speed (1 = normal)', kind: 'number', value: 1 },
+        read('speaking', 'Is speaking', false), read('worked', 'Last words were spoken', false)],
+      events: [['before', 'starts speaking'], ['after', 'stops speaking']],
+      methods: [{ key: 'say', label: 'say', args: [['text', '', 'Hello']] }, { key: 'stop', label: 'stop', args: [] }, { key: 'languages', label: 'languages on this device', returns: true, args: [] }]
     },
     Notice: {
-      group: 'Helpers', about: 'Pops up a short message', color: '#D84315', icon: '!', invisible: true,
-      props: [{ key: 'seconds', label: 'Seconds on screen', kind: 'number', value: 3 }],
-      methods: [{ key: 'show', label: 'show', args: [['text', '', 'Done!']] }]
+      group: 'Helpers', about: 'Messages, questions and waiting', color: '#D84315', icon: '!', invisible: true,
+      props: [{ key: 'seconds', label: 'Seconds on screen', kind: 'number', value: 3 },
+        { key: 'fill', label: 'Background colour', kind: 'color', value: '#1b1b3a' }, { key: 'color', label: 'Text colour', kind: 'color', value: '#ffffff' },
+        read('choice', 'Chosen button', ''), read('reply', 'Typed answer', '')],
+      events: [['read', 'message is closed'], ['chosen', 'button is chosen'], ['nochoice', 'choice is cancelled'], ['reply', 'gets an answer'], ['noreply', 'question is cancelled']],
+      methods: [{ key: 'show', label: 'show', args: [['text', '', 'Done!']] },
+        { key: 'message', label: 'show message', args: [['text', '', 'You won!'], ['title', 'title', 'Well done'], ['button', 'button', 'OK']] },
+        { key: 'choose', label: 'ask to choose', args: [['text', '', 'Play again?'], ['title', 'title', 'Game over'], ['one', 'button 1', 'Yes'], ['two', 'button 2', 'No'], cancels] },
+        { key: 'ask', label: 'ask for words', args: [['text', '', 'What is your name?'], ['title', 'title', 'Hello'], cancels] },
+        { key: 'password', label: 'ask for a password', args: [['text', '', 'Type the password'], ['title', 'title', 'Locked'], cancels] },
+        { key: 'busy', label: 'show waiting', args: [['text', '', 'Please wait'], ['title', 'title', 'Loading']] }, { key: 'ready', label: 'stop waiting', args: [] }]
     },
     Store: {
       group: 'Helpers', about: 'Remembers things', color: '#37474F', icon: '▤', invisible: true,
@@ -539,13 +710,13 @@
     return out;
   };
 
-  window.PART_GROUPS = ['Basics', 'Layout', 'Choices', 'Media', 'Maps', 'Sensors', 'Connectivity', 'Helpers'];
+  window.PART_GROUPS = ['Basics', 'Layout', 'Choices', 'Media', 'Drawing and games', 'Maps', 'Sensors', 'Connectivity', 'Helpers'];
 
   /* Can a part of this type go inside that box? No box means straight on the screen. */
   window.canHold = function (boxType, type) {
     var def = PARTS[type], box = boxType && PARTS[boxType];
     if (def.within) return !!box && def.within.indexOf(boxType) >= 0;
-    return !box || (!!box.box && !def.invisible && boxType !== 'Map' && !box.within);
+    return !box || (!!box.box && !def.invisible && !box.carries && !box.within);
   };
 
   /* Where a new marker or shape goes: around a place, at a size that suits the zoom. */

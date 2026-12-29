@@ -114,11 +114,11 @@
         $('hidden-parts').append(chip); return;
       }
       if (part.screen !== current) return;
-      var view = views[part.id] = part.type === 'Map' ? keep(part) : rt.create(part), isBox = !!view.box, up = partById(part.parent);
+      var view = views[part.id] = PARTS[part.type].carries ? keep(part) : rt.create(part), isBox = !!view.box, up = partById(part.parent);
       view.el.inert = !isBox; view.el.style.display = '';
       var slot = slots[part.id] = h('div', { className: 'slot' + (isBox ? ' holds' : '') + (selected === part.id ? ' on' : '') + (part.props.visible ? '' : ' ghost'), tabIndex: 0, draggable: true, onclick: pick }, [view.el]);
       rt.size(slot, part.props);
-      if (part.type === 'Map') { // when it is selected, dragging moves the map and not the part
+      if (PARTS[part.type].carries) { // when it is selected, dragging moves the map or the sprites, and not the part
         var busy = !!family(part.id)[selected];
         slot.draggable = !busy; view.box.choose(busy);
       }
@@ -189,7 +189,7 @@
       var part = partById(id);
       if (!part || !kept[id]) return;
       Object.assign(part.props, props); Object.assign(kept[id].was, props);
-      if (part.type !== 'Map') select(id); else if (selected === id) drawInspector();
+      if (!PARTS[part.type].carries) select(id); else if (selected === id) drawInspector();
       changed();
     }
   };
@@ -227,7 +227,7 @@
   }
   /* Where in an absolute box the pointer let go. */
   function spot(box, el, e) {
-    if (box.type === 'Map') return kept[box.id].view.box.at(e.clientX, e.clientY);
+    if (PARTS[box.type].carries) return kept[box.id].view.box.at(e.clientX, e.clientY);
     if (box.type !== 'AbsoluteArrangement') return null;
     var r = el.getBoundingClientRect(), g = grab || { x: 0, y: 0 };
     var fit = function (n, most) { return Math.round(Math.max(0, Math.min(most - 20, n))); };
@@ -237,7 +237,7 @@
   function boxFor(type, id) {
     var box = partById(id);
     while (box && !canHold(box.type, type)) box = partById(box.parent);
-    if (!box && PARTS[type].within) box = project.parts.find(function (p) { return p.screen === current && p.type === 'Map'; });
+    if (!box && PARTS[type].within) box = project.parts.find(function (p) { return p.screen === current && p.type === PARTS[type].within[0]; });
     return box ? box.id : null;
   }
   /* Put a part into a box (or straight on the screen when there is no box). */
@@ -316,7 +316,7 @@
   /* With no box given, use the selected box, or the box around the selected part. */
   function add(type, beforeId, boxId, where) {
     stop();
-    if (PARTS[type].within && !boxFor(type)) add('Map'); // it needs a map to go on
+    if (PARTS[type].within && !boxFor(type)) add(PARTS[type].within[0]); // it needs a map or a Sketchpad to go on
     var n = 1;
     while (project.parts.some(function (p) { return p.name === type + n; })) n++;
     var part = newPart(type, uid(), type + n);
@@ -324,7 +324,10 @@
     var near = partById(selected);
     if (boxId === undefined && near && near.screen === current) boxId = near.id;
     boxId = boxFor(type, boxId);
-    if (PARTS[type].within) {
+    if (boxId && partById(boxId).type === 'Sketchpad' && PARTS[type].within) {
+      var many = inside(boxId).length % 6 * 25; // beside the last one, not on top of it
+      where = where || { x: 60 + many, y: 60 + many };
+    } else if (PARTS[type].within) {
       var map = partById(boxId); if (map.type !== 'Map') map = partById(map.parent);
       where = newShape(type, where ? where.latitude : map.props.latitude, where ? where.longitude : map.props.longitude, map.props.zoom);
     }
@@ -428,13 +431,13 @@
         return field(d, part.props[d.key], function (v) {
           part.props[d.key] = v; drawPhone(); changed();
           if (d.key === 'width') { drawInspector(); $('inspector').querySelector('[data-key=width] select').focus(); }
-          if (part.type === 'Map' && d.key === 'kind') { drawInspector(); $('inspector').querySelector('[data-key=kind] select').focus(); }
+          if (PARTS[part.type].props.some(function (o) { return o.when && o.when[0] === d.key; })) { drawInspector(); $('inspector').querySelector('[data-key=' + d.key + '] select').focus(); }
         });
-      }))), PARTS[part.type].box ? h('p', { className: 'hint', textContent: part.type === 'Map' || onMap ? 'While this is selected, the markers and shapes you click go on it.' : 'While this box is selected, the parts you click go inside it. Click the empty screen first to add outside it.' }) : '',
+      }))), PARTS[part.type].box ? h('p', { className: 'hint', textContent: part.type === 'Sketchpad' ? 'While this is selected, the balls and sprites you click go on it, and you can drag them.' : part.type === 'Map' || onMap ? 'While this is selected, the markers and shapes you click go on it.' : 'While this box is selected, the parts you click go inside it. Click the empty screen first to add outside it.' }) : '',
       PARTS[part.type].note ? h('p', { className: 'hint', textContent: PARTS[part.type].note }) : '', h('div', { className: 'acts' }, [
         btn('Duplicate', function () { duplicate(part); })].concat(
         (up && fixed(up)) || onMap ? [] : [btn(sideways ? 'Move left' : 'Move up', function () { move(part.id, -1); }), btn(sideways ? 'Move right' : 'Move down', function () { move(part.id, 1); })],
-        up ? [btn(onMap ? 'Select its map' : 'Select its box', function () { select(up.id); })] : [],
+        up ? [btn(up.type === 'Sketchpad' ? 'Select its Sketchpad' : onMap ? 'Select its map' : 'Select its box', function () { select(up.id); })] : [],
         [btn('Remove', function () { remove(part.id); })])));
   }
 
@@ -465,19 +468,25 @@
   }
 
   /* ---- Bluetooth, USB and other apps for the running app. links.js does the work. ---- */
-  var links = {}, linker = SupertechLinks($('phone-screen').parentNode);
+  // Recording and speech use the same messages. media.js does that work.
+  var links = {}, linker = SupertechLinks($('phone-screen').parentNode), recorder = SupertechMedia($('phone-screen').parentNode);
+  Object.assign(questions, { video: 'This app wants to use the camera and microphone to record a video. Allow it for this run?', sound: 'This app wants to record sound with the microphone. Allow it for this run?',
+    speech: 'This app wants to listen with the microphone. Allow it for this run?' });
   function link(frame, ask) {
     var id = Number(ask.id), kind = ask.kind, o = ask.options || {};
-    if (!running || !id || links[id] || linker.kinds.indexOf(kind) < 0 || Object.keys(links).length >= 30) return;
+    var maker = [linker, recorder].find(function (m) { return m.kinds.indexOf(kind) >= 0; });
+    if (!running || !id || links[id] || !maker || Object.keys(links).length >= 30) return;
     var me = links[id] = { kind: kind, options: o, real: null, pretend: false, on: false, why: '', log: [], heard: {}, typed: '' };
     me.pass = function (data) { if (links[id] === me && frame.isConnected) frame.contentWindow.postMessage({ SupertechSense: id, data: data }, '*'); };
     me.tell = function (data) {
       if (links[id] !== me || me.pretend) return;
-      if (kind !== 'open' && data.problem && !data.still) { me.why = data.problem; drawLinks(); } // offer a pretend device
+      if ((maker === linker ? kind !== 'open' && !data.still : data.missing) && data.problem) { me.why = data.problem; drawLinks(); } // offer a pretend device
       if (data.open) { me.why = ''; drawLinks(); }
       if (!data.missing) me.pass(data);
     };
-    me.real = linker.start(kind, o, me.tell);
+    if (questions[kind] && allowed[kind] === undefined) allowed[kind] = confirm(questions[kind]);
+    if (questions[kind] && !allowed[kind]) { me.real = { send: function () {}, stop: function () {} }; me.pass({ problem: 'This was not allowed.' }); return; }
+    me.real = maker.start(kind, o, me.tell);
   }
   function stopLinks() {
     Object.keys(links).forEach(function (id) { links[id].real.stop(); });
@@ -485,7 +494,7 @@
   }
   /* What the app sends to a pretend device. */
   function pretendGot(me, m) {
-    if (!m || !me.on) return;
+    if (!m || !me.on || me.kind === 'speech') return;
     if (me.kind === 'wire') { if (Array.isArray(m.bytes)) note(me, new TextDecoder().decode(new Uint8Array(m.bytes))); return; }
     var at = { service: m.service, characteristic: m.characteristic }, key = m.service + '/' + m.characteristic;
     if (m.act === 'write') { note(me, m.characteristic + ': ' + m.value); me.pass(Object.assign({ written: true }, at)); }
@@ -506,6 +515,11 @@
     var box = $('pretend-links'), btn = function (text, fn) { return h('button', { className: 'btn', textContent: text, onclick: fn }); };
     var kids = Object.keys(links).map(function (id) { return links[id]; }).filter(function (me) { return me.pretend || me.why; }).map(function (me) {
       var title = h('h3', { textContent: me.kind === 'ble' ? 'Pretend Bluetooth device' : me.options.bluetooth ? 'Pretend Bluetooth device' : 'Pretend board' });
+      if (me.kind === 'speech') {
+        var said = h('input', { type: 'text', className: 'find', placeholder: 'Hello' }), speak = function () { me.pass({ text: said.value.trim(), final: true }); };
+        said.setAttribute('aria-label', 'What the person says'); said.onkeydown = function (e) { if (e.key === 'Enter') speak(); };
+        return h('div', {}, [h('h3', { textContent: 'Pretend speech' }), h('p', { textContent: me.why + ' Type what the person says to try your app.' }), said, h('div', { className: 'acts' }, [btn('Say it', speak)])]);
+      }
       if (!me.on) return h('div', {}, [title, h('p', { textContent: me.why + ' You can try your app with a pretend one.' }), h('div', { className: 'acts' }, [btn('Connect the pretend one', function () {
         me.pretend = me.on = true; me.why = ''; me.heard = {}; drawLinks();
         me.pass({ open: true, name: 'Pretend device', services: null });
@@ -685,7 +699,8 @@
     copies.forEach(function (c) { if (made[c.parent]) c.parent = made[c.parent]; });
     var main = copies.find(function (c) { return c.id === made[part.id]; }), up = partById(part.parent);
     if (up && up.type === 'TableArrangement') { delete main.parent; settle(main, up.id); }
-    if (PARTS[part.type].within && kept[part.id].view.feature.shift) { // put the copy beside the first one
+    if (up && up.type === 'Sketchpad') { main.props.x += 20; main.props.y += 20; }
+    else if (PARTS[part.type].within && kept[part.id].view.feature.shift) { // put the copy beside the first one
       var map = up; while (map && map.type !== 'Map') map = partById(map.parent);
       var copy = rt.create(main, null, { design: designMap }).feature, by = 20 * 360 / 256 / Math.pow(2, map ? map.props.zoom : 13);
       copy.shift(-by, by); Object.assign(main.props, copy.where());

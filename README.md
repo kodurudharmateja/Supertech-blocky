@@ -22,6 +22,8 @@ To put it online, upload the whole folder to any static host (GitHub Pages, Netl
 | `js/runtime.js` | Draws the parts and runs an app |
 | `js/sensors.js` | Reads the phone's sensors, camera, location and NFC |
 | `js/links.js` | Talks to Bluetooth devices, USB boards and other apps |
+| `js/media.js` | Records video and sound, and turns speech into text |
+| `js/games.js` | The Sketchpad, and the balls and pictures that move on it |
 | `js/maps.js` | The map, its markers and shapes, and directions |
 | `js/blocks.js` | Makes the blocks and turns them into JavaScript |
 | `js/templates.js` | The five starter projects |
@@ -101,6 +103,22 @@ The palette button, inspector and blocks appear by themselves.
 | [openrouteservice](https://openrouteservice.org) | Directions | The app maker's own key, which can be read inside an exported app |
 
 OpenStreetMap's own tile server is not used: it needs each app to identify itself, and Play's locked frame cannot do that.
+
+## Media
+
+- `js/media.js` records and listens. It uses the same `link` messages as `links.js`, so an exported app has its own copy, and Play asks the person once for each run.
+- Recordings, photos and picked files are `data:` links. They can go straight into a Picture, Music or Video part, or be sent with Web. Nothing is uploaded.
+- Recordings are MP4 where the browser can make it, and WebM elsewhere. Some iPhones cannot play WebM.
+- `SpeechRecognizer` works in Chrome, Safari and Samsung Internet. Where there is none, Play lets you type what the person says.
+- `Translator` uses [MyMemory](https://mymemory.translated.net/doc/spec.php): free, no key, about 5,000 letters a day for each internet connection, so a school shares them. The text is sent to that service.
+- `WebViewer` cannot show websites that forbid it, read their titles or run JavaScript in them. All of that works in a page written in its own settings, which gets the same `window.AppInventor` as in App Inventor.
+
+## Drawing and games
+
+- `Ball` and `ImageSprite` go on a `Sketchpad`, with `within` and `carries` in `js/components.js`, like markers on a map.
+- The paper is always 320 wide inside. x and y are the middle of a sprite. Direction 0 is right and 90 is up.
+- When a sprite moves over an edge it is put back, and then "reaches an edge" runs. Use "bounce" there.
+- Sprites stand still while their screen is not open.
 
 ## What it does not do yet
 
