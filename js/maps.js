@@ -23,6 +23,7 @@ function SupertechMaps(tool) {
   var CSS =
     '.pt-map{position:relative;overflow:hidden;border-radius:10px;background:#dfe3f5;isolation:isolate}.pt-map>.pt-pane{position:absolute;inset:0;font:12px/1.4 system-ui,sans-serif}' +
     '.pt-map-note{position:absolute;left:8px;right:8px;top:8px;z-index:3;padding:8px 10px;border-radius:8px;background:#fff;color:#1b1b3a;font:14px/1.35 system-ui,sans-serif;pointer-events:none}.pt-map-note:empty{display:none}' +
+    '.pt-map .maplibregl-ctrl-bottom-right{left:0;display:flex;justify-content:flex-end}.pt-map .maplibregl-ctrl-attrib{min-width:0;margin-left:10px;overflow-wrap:anywhere}' + // the credit must fit a narrow map
     '.pt-pin{cursor:pointer}.pt-pin>*{display:block;width:100%;height:100%;pointer-events:none}.pt-pin img{object-fit:contain}' +
     '.pt-me{width:18px;height:18px;border-radius:50%;background:#1565c0;border:3px solid #fff;box-shadow:0 0 0 1px #1565c0,0 1px 5px rgba(27,27,58,.5);pointer-events:none}' +
     '.pt-info{font:14px/1.4 system-ui,sans-serif;color:#1b1b3a;overflow-wrap:anywhere;white-space:pre-wrap;padding-right:12px}.pt-info strong{display:block;font-size:15px}';
