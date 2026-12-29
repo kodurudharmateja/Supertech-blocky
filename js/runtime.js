@@ -29,11 +29,19 @@ function SupertechRuntime() {
     '.pt-range{width:100%;height:36px}' +
     '.pt-img{display:block;width:100%;border-radius:10px;object-fit:cover}' +
     '.pt-noimg{display:grid;place-items:center;height:110px;border:1.5px dashed #8b8ba7;border-radius:10px;color:#5a5a78}' +
-    '.pt-pad{display:block;width:100%;border-radius:10px;border:1.5px solid #8b8ba7;touch-action:none}' +
     '.pt-field{display:grid;gap:4px}.pt-field span{font-weight:600;font-size:15px}' +
+    '.pt-app button.pt-plain,.pt-dialog button.pt-plain,.pt-sheet button.pt-plain{background:none;color:inherit;border:1.5px solid currentColor}' +
+    '.pt-wait{display:grid;place-items:center;padding:4px}.pt-wait div,.pt-ring{width:48px;height:48px;border:5px solid #d5d7e8;border-top-color:#c2185b;border-radius:50%;animation:pt-spin 1s linear infinite}.pt-ring{justify-self:center}' +
+    '@keyframes pt-spin{to{transform:rotate(360deg)}}@media (prefers-reduced-motion:reduce){.pt-wait div,.pt-ring{animation-duration:4s}}' +
+    '.pt-web{display:grid;place-items:center;overflow:hidden;border:1.5px solid #8b8ba7;border-radius:10px;background:#fff;color:#5a5a78;text-align:center;overflow-wrap:anywhere}.pt-web iframe{width:100%;height:100%;border:0;display:block}' +
+    '.pt-dialog{width:min(340px,calc(100% - 28px));box-sizing:border-box;border:0;border-radius:14px;padding:18px;background:var(--paper);color:var(--ink);font:16px/1.4 system-ui,sans-serif}.pt-dialog form{display:grid;gap:14px}.pt-dialog strong{font-size:19px}.pt-dialog *{box-sizing:border-box}' +
+    '.pt-dialog::backdrop{background:rgba(27,27,58,.55)}.pt-dialog-row{display:flex;flex-wrap:wrap;gap:8px}.pt-dialog button,.pt-sheet .pt-btn{flex:1;min-height:46px;border:0;border-radius:10px;padding:8px 14px;font:600 16px system-ui,sans-serif;cursor:pointer;background:var(--ink);color:var(--paper);overflow-wrap:anywhere}' +
+    '.pt-sheet{width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;padding:14px;box-sizing:border-box;background:#eef0fa;color:#1b1b3a;font:16px/1.4 system-ui,sans-serif}.pt-sheet *{box-sizing:border-box}' +
+    '.pt-sheet-top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}.pt-sheet-top strong{font-size:20px;min-width:0;overflow-wrap:anywhere}.pt-sheet .pt-sheet-top button{flex:0 0 auto}' +
     '.pt-list{border:1.5px solid #8b8ba7;border-radius:10px;overflow:hidden;background:#fff}' +
-    '.pt-list button{display:block;width:100%;min-height:46px;padding:8px 14px;border:0;border-bottom:1px solid #d5d7e8;background:#fff;color:#1b1b3a;font:16px system-ui,sans-serif;text-align:left;cursor:pointer;overflow-wrap:anywhere}' +
-    '.pt-list button:last-child{border-bottom:0}.pt-list button[aria-pressed=true]{background:#dfe3f5;font-weight:600}' +
+    '.pt-list button{display:flex;align-items:center;gap:12px;width:100%;min-height:46px;padding:8px 14px;border:0;border-bottom:1px solid #d5d7e8;background:var(--back,#fff);color:var(--ink,#1b1b3a);font:16px system-ui,sans-serif;font-size:var(--size,16px);text-align:left;cursor:pointer;overflow-wrap:anywhere}' +
+    '.pt-list button:last-child{border-bottom:0}.pt-list button[aria-pressed=true]{background:var(--pick,#dfe3f5);font-weight:600}' +
+    '.pt-list button>span{min-width:0;flex:1}.pt-list small{display:block;font-size:.85em;font-weight:400;opacity:.8}.pt-list img{flex:none;width:44px;height:44px;border-radius:6px;object-fit:cover}.pt-list .pt-input{border-width:0 0 1.5px;border-radius:0}.pt-list p{margin:0;padding:12px 14px}' +
     '.pt-bar{height:18px;border-radius:9px;background:#d5d7e8;overflow:hidden}.pt-bar div{height:100%}' +
     '.pt-photo{display:grid;gap:8px}.pt-photo label{display:grid;place-items:center;min-height:46px;border:1.5px solid #1b1b3a;border-radius:10px;background:#fff;font-weight:600;cursor:pointer}' +
     '.pt-photo input{position:absolute;opacity:0;width:1px;height:1px}.pt-photo label:focus-within{outline:3px solid #c2185b}' +
@@ -51,8 +59,8 @@ function SupertechRuntime() {
    *   apply (key, value) called when a property changes
    *   call  { methodName: function }  for action blocks
    *   stop  clean-up
-   *   box   { add, place } for layout boxes that hold other parts, { join } for maps
-   *   feature   for a marker or shape on a map, see maps.js
+   *   box   { add, place } for layout boxes that hold other parts, { join } for maps and the Sketchpad
+   *   feature   for a marker or shape on a map (maps.js) or a sprite (games.js)
    */
   var parts = {
     HorizontalArrangement: function (p) { return box('horizontal', p); },
@@ -116,39 +124,6 @@ function SupertechRuntime() {
         el.append(i);
       } };
     },
-    Sketchpad: function (p, emit) {
-      var el = make('canvas', 'pt-pad'), g = el.getContext('2d'), down = false;
-      el.width = 640;
-      function at(e) {
-        var r = el.getBoundingClientRect();
-        p.lastX = p.x; p.lastY = p.y;
-        p.x = Math.round((e.clientX - r.left) * 320 / r.width);
-        p.y = Math.round((e.clientY - r.top) * num(p.height, 260) / r.height);
-      }
-      el.onpointerdown = function (e) {
-        down = true; try { el.setPointerCapture(e.pointerId); } catch (err) { /* not captured */ }
-        at(e); p.lastX = p.x; p.lastY = p.y; emit('touch');
-      };
-      el.onpointermove = function (e) { if (down) { at(e); emit('drag'); } };
-      el.onpointerup = el.onpointercancel = function () { down = false; };
-      return { el: el, apply: function (k, v) {
-        // Changing a canvas height also wipes it, so only do that for height.
-        if (k === 'height') {
-          var h = Math.max(40, num(v, 260));
-          el.height = h * 2; el.style.aspectRatio = '320 / ' + h; g.setTransform(2, 0, 0, 2, 0, 0);
-        }
-        if (k === 'fill') el.style.background = v;
-      }, call: {
-        line: function (x1, y1, x2, y2) {
-          g.strokeStyle = p.ink; g.lineWidth = num(p.thickness, 6); g.lineCap = 'round';
-          g.beginPath(); g.moveTo(num(x1, 0), num(y1, 0)); g.lineTo(num(x2, 0), num(y2, 0)); g.stroke();
-        },
-        dot: function (x, y, r) {
-          g.fillStyle = p.ink; g.beginPath(); g.arc(num(x, 0), num(y, 0), Math.max(0, num(r, 5)), 0, 7); g.fill();
-        },
-        clear: function () { g.clearRect(0, 0, el.width, el.height); }
-      } };
-    },
     Stars: function (p, emit) {
       var el = make('div', 'pt-stars');
       [1, 2, 3, 4, 5].forEach(function (n) {
@@ -179,21 +154,29 @@ function SupertechRuntime() {
         }
       } };
     },
-    List: function (p, emit) {
-      var el = make('div', 'pt-list');
+    List: function (p, emit) { return listing(p, function () { emit('choose'); }); },
+    ListPicker: function (p, emit) { // a button that opens a List as big as the screen
+      var el = make('button', 'pt-btn'), sheet = null;
+      el.type = 'button'; el.onclick = open;
+      function shut() { var s = sheet; sheet = null; if (s) { s.close(); s.remove(); } }
+      function open() {
+        shut(); emit('before');
+        var q = { items: p.items, details: p.details, pictures: p.pictures, search: p.search, several: false, rowColor: p.rowColor, rowBack: p.rowBack, pickColor: '#dfe3f5', rowSize: 16 };
+        var list = listing(q, function () { p.chosen = q.chosen; p.detail = q.detail; p.position = q.position; shut(); emit('choose'); });
+        Object.keys(q).forEach(function (k) { list.apply(k, q[k]); });
+        var head = make('div', 'pt-sheet-top'), title = make('strong'), no = make('button', 'pt-btn pt-plain');
+        title.textContent = str(p.title) || str(p.text); no.type = 'button'; no.textContent = 'Cancel';
+        sheet = make('dialog', 'pt-sheet'); sheet.setAttribute('aria-label', title.textContent);
+        head.append(title, no); sheet.append(head, list.el); document.body.append(sheet);
+        var mine = sheet, left = function () { if (sheet === mine) { shut(); emit('closed'); } };
+        no.onclick = left; sheet.onclose = left; sheet.showModal();
+      }
       return { el: el, apply: function (k, v) {
-        if (k !== 'items') return;
-        p.chosen = ''; p.position = 0;
-        el.replaceChildren.apply(el, rows(v).map(function (x, i) {
-          var b = make('button'); b.type = 'button'; b.textContent = x;
-          b.onclick = function () {
-            p.chosen = x; p.position = i + 1;
-            [].forEach.call(el.children, function (c) { c.setAttribute('aria-pressed', c === b); });
-            emit('choose');
-          };
-          return b;
-        }));
-      } };
+        if (k === 'text') el.textContent = str(v);
+        if (k === 'fill') el.style.background = v;
+        if (k === 'color') el.style.color = v;
+        if (k === 'items') { p.chosen = p.detail = ''; p.position = 0; }
+      }, call: { open: open, add: function (text, detail, picture) { addRow(p, 0, text, detail, picture); } }, stop: shut };
     },
     DateBox: function (p, emit) { return picker('date', p, emit); },
     TimeBox: function (p, emit) { return picker('time', p, emit); },
@@ -222,23 +205,58 @@ function SupertechRuntime() {
         big.onerror = function () { URL.revokeObjectURL(url); host_error('That file is not a picture.'); };
         big.src = url;
       };
-      return { el: el, apply: function (k, v) { if (k === 'text') t.textContent = str(v); } };
+      f.addEventListener('cancel', function () { emit('closed'); });
+      l.addEventListener('click', function (e) { if (e.target !== f) f.removeAttribute('capture'); }); // a tap on the button lets the person choose
+      return { el: el, apply: function (k, v) { if (k === 'text') t.textContent = str(v); }, call: { open: function (how) {
+        if (navigator.userActivation && !navigator.userActivation.isActive) { host_error('Browsers only open the camera just after a tap. Use this block when a button is tapped.'); return; }
+        if (how === 'pick') f.removeAttribute('capture'); else f.setAttribute('capture', how === 'front' ? 'user' : 'environment');
+        f.click();
+      } } };
     },
     Video: function (p, emit) {
       var el = make('video', 'pt-video'); el.controls = true; el.playsInline = true;
-      el.onended = function () { emit('finish'); };
+      function when() { p.position = tidy(el.currentTime); p.playing = !el.paused && !el.ended; }
+      function ready() { p.seconds = isFinite(el.duration) ? tidy(el.duration) : 0; emit('ready'); }
+      ['timeupdate', 'play', 'pause', 'seeked'].forEach(function (n) { el.addEventListener(n, when); });
+      el.onended = function () { when(); emit('finish'); };
+      el.onloadedmetadata = function () {
+        if (el.duration !== Infinity) { ready(); return; }
+        // A fresh recording does not know its length. Going to the end finds it.
+        el.ondurationchange = function () { if (!isFinite(el.duration)) return; el.ondurationchange = null; el.currentTime = 0; ready(); };
+        el.currentTime = 1e7;
+      };
       return { el: el, apply: function (k, v) {
-        if (k === 'source') { if (media(v, 'video')) el.src = v; else el.removeAttribute('src'); }
-      }, call: { play: function () { start(el); }, pause: function () { el.pause(); } }, stop: function () { el.pause(); } };
+        if (k === 'source') { el.ondurationchange = null; p.seconds = p.position = 0; if (media(v, 'video')) el.src = v; else el.removeAttribute('src'); }
+        if (k === 'volume') el.volume = Math.min(1, Math.max(0, num(v, 100) / 100));
+        if (k === 'loop') el.loop = !!v;
+        if (k === 'controls') el.controls = !!v;
+      }, call: {
+        play: function () { start(el); }, pause: function () { el.pause(); },
+        stop: function () { el.pause(); if (el.readyState) el.currentTime = 0; },
+        seek: function (s) { if (el.readyState) el.currentTime = Math.max(0, num(s, 0)); },
+        full: function () {
+          var no = function () { host_error('This browser would not fill the screen. Use this block when a button is tapped.'); };
+          if (el.requestFullscreen) el.requestFullscreen().catch(no); else if (el.webkitEnterFullscreen) el.webkitEnterFullscreen(); else no();
+        }
+      }, stop: function () { el.pause(); } };
     },
     Music: function (p, emit) {
-      var a = new Audio(); a.onended = function () { emit('finish'); };
-      function halt() { a.pause(); if (a.readyState) a.currentTime = 0; }
+      var a = new Audio(), again = false, me = { a: a, other: function () { emit('other'); } };
+      a.onended = function () { p.playing = false; emit('finish'); };
+      a.onpause = function () { p.playing = false; };
+      a.onplay = function () { p.playing = true; players.forEach(function (o) { if (o !== me && o.a.currentTime > 0 && !o.a.ended) o.other(); }); };
+      players.push(me);
+      function halt() { again = false; a.pause(); if (a.readyState) a.currentTime = 0; }
+      function seen() { // pause while the app is in the background, if asked to
+        if (document.hidden) { again = !!p.front && !a.paused; if (again) a.pause(); } else if (again) { again = false; a.play().catch(function () {}); }
+      }
+      document.addEventListener('visibilitychange', seen);
       return { apply: function (k, v) {
         if (k === 'source') { if (media(v, 'audio')) a.src = v; else a.removeAttribute('src'); }
         if (k === 'volume') a.volume = Math.min(1, Math.max(0, num(v, 80) / 100));
         if (k === 'loop') a.loop = !!v;
-      }, call: { play: function () { start(a); }, pause: function () { a.pause(); }, stop: halt }, stop: halt };
+      }, call: { play: function () { if (p.restart && a.readyState) a.currentTime = 0; start(a); }, pause: function () { a.pause(); }, stop: halt, vibrate: buzz },
+      stop: function () { halt(); players.splice(players.indexOf(me), 1); document.removeEventListener('visibilitychange', seen); } };
     },
     Beeper: function () {
       var ctx = null;
@@ -600,22 +618,239 @@ function SupertechRuntime() {
         if (p.running) id = setInterval(function () { emit('tick'); }, Math.max(20, num(p.every, 1) * 1000));
       }, stop: stop };
     },
-    Speaker: function (p) {
-      return { apply: function () {}, call: { say: function (text) {
-        if (!window.speechSynthesis) return;
-        speechSynthesis.cancel();
-        var u = new SpeechSynthesisUtterance(str(text));
-        u.lang = p.language; speechSynthesis.speak(u);
-      } }, stop: function () { if (window.speechSynthesis) speechSynthesis.cancel(); } };
+    Speaker: function (p, emit) {
+      var turn = 0, on = window.speechSynthesis;
+      function end(mine, ok) { if (mine !== turn) return; turn++; p.speaking = false; p.worked = ok; emit('after'); }
+      return { apply: function () {}, call: {
+        say: function (text) {
+          var mine = ++turn; if (on) on.cancel();
+          p.speaking = true; emit('before'); if (mine !== turn) return;
+          if (!on) { end(mine, false); return; }
+          var u = new SpeechSynthesisUtterance(str(text));
+          u.lang = str(p.language); u.pitch = Math.min(2, Math.max(0, num(p.pitch, 1))); u.rate = Math.min(4, Math.max(0.1, num(p.speed, 1)));
+          u.onend = function () { end(mine, true); }; u.onerror = function () { end(mine, false); };
+          on.speak(u);
+        },
+        stop: function () { if (on) on.cancel(); if (p.speaking) end(turn, false); },
+        languages: function () { var seen = {}; (on ? on.getVoices() : []).forEach(function (v) { seen[v.lang.replace('_', '-')] = 1; }); return Object.keys(seen).sort(); }
+      }, stop: function () { turn++; if (on) on.cancel(); } };
     },
-    Notice: function (p) {
-      var box, t;
+    Camcorder: function (p, emit, host) {
+      var link = null;
+      function drop() { if (link) link.stop(); link = null; }
+      return { apply: function () {}, call: { record: function () {
+        drop();
+        link = host.link('video', { most: num(p.most, 60), front: p.camera === 'front', sound: !!p.sound }, function (d) {
+          drop();
+          if (d.problem) { p.problem = d.problem; emit('fail'); return; }
+          if (d.closed) { emit('closed'); return; }
+          p.problem = ''; p.clip = d.data; p.seconds = d.seconds; emit('recorded');
+        });
+      } }, stop: drop };
+    },
+    SoundRecorder: function (p, emit, host) {
+      var link = null;
+      function drop() { if (link) link.stop(); link = null; }
+      function end() { if (p.recording) { p.recording = false; emit('stopped'); } }
+      return { apply: function () {}, call: {
+        start: function () {
+          drop(); end();
+          link = host.link('sound', { most: num(p.most, 0) }, function (d) {
+            if (d.started) { p.problem = ''; p.recording = true; emit('started'); return; }
+            drop(); end();
+            if (d.problem) { p.problem = d.problem; emit('fail'); }
+            if (d.data) { p.recorded = d.data; p.seconds = d.seconds; emit('recorded'); }
+          });
+        },
+        stop: function () { if (link) link.send({ finish: true }); }
+      }, stop: drop };
+    },
+    SpeechRecognizer: function (p, emit, host) {
+      var link = null;
+      function drop() { if (link) link.stop(); link = null; p.listening = false; }
+      return { apply: function () {}, call: {
+        listen: function () {
+          drop(); emit('before');
+          var mine = link = host.link('speech', { language: str(p.language).trim(), partial: !!p.partial }, function (d) {
+            if (link !== mine) return;
+            if (d.started) { p.listening = true; p.problem = ''; return; }
+            if (d.problem || d.done || d.final) drop();
+            if (d.problem) { p.problem = d.problem; emit('fail'); }
+            if (d.text !== undefined) { p.result = d.text; emit(d.final ? 'text' : 'partial'); }
+          });
+        },
+        stop: function () { if (link) link.send({ finish: true }); }
+      }, stop: drop };
+    },
+    Translator: function (p, emit) {
+      var turn = 0, stop = null;
+      /* The service takes 500 bytes at a time, so cut long text where a sentence or word ends. */
+      function pieces(text) {
+        var out = [], size = function (t) { return new TextEncoder().encode(t).length; };
+        (text.match(/[^.!?।。？！\n]*[.!?।。？！\n]*/g) || []).forEach(function add(t) {
+          if (!t) return;
+          var end = out.length - 1;
+          if (end >= 0 && size(out[end] + t) <= 450) { out[end] += t; return; }
+          if (size(t) <= 450) { out.push(t); return; }
+          var letters = Array.from(t), half = Math.floor(letters.length / 2), space = letters.lastIndexOf(' ', half);
+          if (space > 0) half = space + 1;
+          add(letters.slice(0, half).join('')); add(letters.slice(half).join(''));
+        });
+        return out;
+      }
+      function go(text, to) {
+        var mine = ++turn, from = str(p.from).trim(), out = [], list = pieces(str(text));
+        to = str(to).trim(); if (stop) stop.abort(); stop = new AbortController(); var signal = stop.signal;
+        function fail(words, status) { if (mine !== turn) return; p.status = status || 0; p.problem = words; p.result = ''; emit('fail'); }
+        function next() {
+          if (mine !== turn) return;
+          var t = list.shift();
+          if (t === undefined) { p.status = 200; p.problem = ''; p.result = out.join(''); emit('translated'); return; }
+          if (!t.trim()) { out.push(t); next(); return; }
+          var gap = /^(\s*)[^]*?(\s*)$/.exec(t); // the service forgets the spaces around the words
+          fetch('https://api.mymemory.translated.net/get?q=' + encodeURIComponent(t.trim()) + '&langpair=' + encodeURIComponent((from || 'Autodetect') + '|' + to), { signal: signal, credentials: 'omit', referrerPolicy: 'no-referrer' })
+            .then(function (r) { return r.json().catch(function () { return { responseStatus: r.status }; }); }).then(function (d) {
+              var status = num(d.responseStatus, 0), words = d.responseData && d.responseData.translatedText;
+              if (status !== 200 || typeof words !== 'string') { fail(status === 429 ? 'Today’s free translations are used up. Try again tomorrow.' : 'The text could not be translated. Check the languages.', status); return; }
+              var plain = new DOMParser().parseFromString(words, 'text/html').body.textContent; // it can hold things like &#39;
+              out.push(gap[1] + plain + gap[2]); next();
+            }).catch(function () { fail('The translation service did not answer.'); });
+        }
+        if (!to) { host_error('Choose a language to translate to.'); return; }
+        next();
+      }
+      return { apply: function () {}, call: { translate: function (text) { go(text, p.to); }, translateTo: go }, stop: function () { turn++; if (stop) stop.abort(); } };
+    },
+    FilePicker: function (p, emit) {
+      var el = make('button', 'pt-btn'), f = make('input'); el.type = 'button'; f.type = 'file';
+      function open() {
+        if (navigator.userActivation && !navigator.userActivation.isActive) { host_error('Browsers only open files just after a tap. Use this block when a button is tapped.'); return; }
+        emit('before'); f.accept = p.accept === 'own' ? str(p.own) : p.accept; f.value = ''; f.click();
+      }
+      el.onclick = open; f.addEventListener('cancel', function () { emit('closed'); });
+      f.onchange = function () {
+        var got = f.files[0]; if (!got) return;
+        if (got.size > Math.max(0.01, num(p.most, 10)) * 1e6) { p.problem = 'That file is bigger than ' + num(p.most, 10) + ' MB.'; emit('fail'); return; }
+        var r = new FileReader(), words = /^text\/|json|xml|javascript|csv/.test(got.type) || /\.(txt|csv|json|md|xml|html?|js|css|geojson|tsv|log)$/i.test(got.name);
+        r.onerror = function () { p.problem = 'That file could not be read.'; emit('fail'); };
+        r.onload = function () {
+          var pick = function (text) { p.problem = ''; p.file = r.result; p.name = got.name; p.type = got.type; p.size = got.size; p.content = text; emit('pick'); };
+          if (words) got.text().then(pick, r.onerror); else pick('');
+        };
+        r.readAsDataURL(got);
+      };
+      return { el: el, call: { open: open }, apply: function (k, v) {
+        if (k === 'text') el.textContent = str(v);
+        if (k === 'fill') el.style.background = v;
+        if (k === 'color') el.style.color = v;
+      } };
+    },
+    CircularProgress: function () {
+      var el = make('div', 'pt-wait'), ring = make('div');
+      el.setAttribute('role', 'progressbar'); el.setAttribute('aria-label', 'Please wait'); el.append(ring);
+      return { el: el, apply: function (k, v) {
+        if (k === 'color') ring.style.borderTopColor = v;
+        if (k === 'size') { var n = Math.max(10, num(v, 48)); ring.style.width = ring.style.height = n + 'px'; ring.style.borderWidth = Math.max(2, Math.round(n / 9)) + 'px'; }
+      } };
+    },
+    WebViewer: function (p, emit, host) {
+      var el = make('div', 'pt-web'), live = !!host.file, frame = null, past = [], at = -1, soon = null; // `live` is false in the design view
+      function tell(message) { if (frame && frame.contentWindow) frame.contentWindow.postMessage(message, '*'); }
+      // Pages written in the app get window.AppInventor, the same as in MIT App Inventor.
+      function bridge() {
+        return '<' + 'script>(function(){var s=' + JSON.stringify(str(p.string)).replace(/</g, '\\u003c') + ';window.AppInventor={getWebViewString:function(){return s},' +
+          'setWebViewString:function(v){s=String(v);parent.postMessage({WebViewString:s},"*")}};addEventListener("message",function(e){if(e.source!==parent||!e.data)return;' +
+          'if("WebViewString" in e.data)s=String(e.data.WebViewString);if("runJavaScript" in e.data)(0,eval)(String(e.data.runJavaScript))});' +
+          'addEventListener("load",function(){parent.postMessage({WebViewTitle:document.title},"*")})})()</' + 'script>';
+      }
+      function load() { // a new frame each time, so old pages leave nothing behind
+        var item = past[at]; clearTimeout(soon);
+        if (frame) frame.remove(); frame = null; p.title = '';
+        if (!item) { p.url = ''; el.textContent = ''; return; }
+        p.url = item.url || ''; emit('begin');
+        if (past[at] !== item) return; // a block went somewhere else
+        el.textContent = '';
+        var mine = frame = make('iframe'); frame.title = item.url || 'Page';
+        frame.setAttribute('sandbox', 'allow-scripts allow-forms allow-popups allow-modals' + (item.url ? ' allow-same-origin allow-popups-to-escape-sandbox' : '')); // a page written here must not reach the app
+        frame.allow = 'fullscreen' + (p.devices ? '; camera; microphone; geolocation; autoplay' : '');
+        frame.onload = function () { if (frame !== mine) return; if (item.url) { tell({ WebViewString: str(p.string) }); emit('loaded'); } }; // a page written here says it itself, with its title
+        if (item.url) frame.src = item.url; else frame.srcdoc = '<!DOCTYPE html>' + bridge() + item.html;
+        el.append(frame);
+      }
+      function go(item) { past = past.slice(0, at + 1); past.push(item); at = past.length - 1; load(); }
+      function home() {
+        var url = str(p.home).trim();
+        if (str(p.html).trim()) go({ html: str(p.html) });
+        else if (web(url)) go({ url: url });
+        else if (url && url !== 'https://') host_error('A web page link must start with https://');
+      }
+      function web(url) { return /^https?:\/\/[^\s]/i.test(url); }
+      function hear(e) {
+        if (!frame || e.source !== frame.contentWindow || !e.data || typeof e.data !== 'object') return;
+        if ('WebViewTitle' in e.data && past[at] && !past[at].url) { p.title = str(e.data.WebViewTitle).slice(0, 500); emit('loaded'); }
+        if ('WebViewString' in e.data) { p.string = str(e.data.WebViewString); emit('message'); }
+      }
+      if (live) addEventListener('message', hear);
+      return { el: el, apply: function (k, v) {
+        if (k === 'height') el.style.height = Math.max(40, num(v, 300)) + 'px';
+        if (k === 'string') tell({ WebViewString: str(v) });
+        if (k !== 'home' && k !== 'html') return;
+        if (live) { clearTimeout(soon); soon = setTimeout(home, 0); return; }
+        el.textContent = str(p.html).trim() ? 'Your own page shows here in Play' : web(str(p.home)) ? str(p.home) : 'No web page yet';
+      }, call: {
+        go: function (url) { url = str(url).trim(); if (!web(url)) { host_error('A web page link must start with https://'); return; } go({ url: url }); },
+        home: home, reload: load,
+        back: function () { if (at > 0) { at--; load(); } }, forward: function () { if (at < past.length - 1) { at++; load(); } },
+        can: function (way) { return way === 'back' ? at > 0 : at < past.length - 1; },
+        stop: function () { clearTimeout(soon); at = -1; past = []; load(); },
+        run: function (js) {
+          if (!past[at] || past[at].url) { host_error('Blocks can only run JavaScript in a page written in “Or write your own page”. Browsers do not allow it in other websites.'); return; }
+          tell({ runJavaScript: str(js) });
+        }
+      }, stop: function () { clearTimeout(soon); removeEventListener('message', hear); if (frame) frame.remove(); } };
+    },
+    Notice: function (p, emit) {
+      var box, t, open = null;
       function hide() { clearTimeout(t); if (box) box.remove(); box = null; }
-      return { apply: function () {}, call: { show: function (text) {
-        hide(); box = make('div', 'pt-notice'); box.setAttribute('role', 'status');
-        box.textContent = str(text); document.body.append(box);
-        t = setTimeout(hide, Math.max(0.5, num(p.seconds, 3)) * 1000);
-      } }, stop: hide };
+      function shut() { var d = open; open = null; if (d) { d.close(); d.remove(); } }
+      /* buttons are [words, function] pairs. left() runs if it is closed another way; without it, it stays open. */
+      function dialog(text, title, buttons, left, input) {
+        shut();
+        var d = open = make('dialog', 'pt-dialog'), form = make('form'), row = make('div', 'pt-dialog-row');
+        if (str(title)) { var h = make('strong'); h.textContent = str(title); form.append(h); d.setAttribute('aria-label', str(title)); }
+        var words = make('div', 'pt-text'); words.textContent = str(text); form.append(words);
+        if (input) { input.setAttribute('aria-label', str(text) || str(title) || 'Answer'); form.append(input); }
+        buttons.forEach(function (b, i) {
+          var e = make('button', 'pt-btn' + (b[2] ? ' pt-plain' : '')); e.type = input && !i ? 'submit' : 'button'; e.textContent = str(b[0]);
+          if (e.type === 'button') e.onclick = function () { shut(); b[1](); };
+          row.append(e);
+        });
+        form.onsubmit = function (e) { e.preventDefault(); if (input) { shut(); buttons[0][1](); } };
+        d.oncancel = function (e) { if (!left) e.preventDefault(); };
+        d.onclose = function () { if (open !== d) return; if (left) { shut(); left(); } else d.showModal(); };
+        d.style.setProperty('--ink', p.color); d.style.setProperty('--paper', p.fill);
+        if (buttons.length) form.append(row); else form.prepend(make('div', 'pt-ring'));
+        d.append(form); document.body.append(d); d.showModal();
+      }
+      function ask(type) { return function (text, title, cancel) {
+        var i = make('input', 'pt-input'), no = function () { emit('noreply'); }, yes = cancel === 'yes'; i.type = type; i.autocomplete = 'off';
+        dialog(text, title, [['OK', function () { p.reply = i.value; emit('reply'); }]].concat(yes ? [['Cancel', no, true]] : []), yes ? no : null, i); i.focus();
+      }; }
+      return { apply: function () {}, call: {
+        show: function (text) {
+          hide(); box = make('div', 'pt-notice'); box.setAttribute('role', 'status');
+          box.style.background = p.fill; box.style.color = p.color;
+          box.textContent = str(text); document.body.append(box);
+          t = setTimeout(hide, Math.max(0.5, num(p.seconds, 3)) * 1000);
+        },
+        message: function (text, title, button) { dialog(text, title, [[button || 'OK', function () { emit('read'); }]], function () { emit('read'); }); },
+        choose: function (text, title, one, two, cancel) {
+          var pick = function (v) { return [v, function () { p.choice = str(v); emit('chosen'); }]; }, no = function () { p.choice = 'Cancel'; emit('nochoice'); };
+          dialog(text, title, [pick(one), pick(two)].concat(cancel === 'yes' ? [['Cancel', no, true]] : []), cancel === 'yes' ? no : null);
+        },
+        ask: ask('text'), password: ask('password'),
+        busy: function (text, title) { dialog(text, title, [], null); }, ready: shut
+      }, stop: function () { hide(); shut(); } };
     },
     Store: function (p, emit, host) {
       return { apply: function () {}, call: {
@@ -624,6 +859,11 @@ function SupertechRuntime() {
       } };
     }
   };
+  // The Sketchpad and its sprites are in games.js. An app without them does not have that file.
+  if (typeof SupertechGames === 'function') {
+    var games = SupertechGames({ make: make, str: str, num: num });
+    Object.assign(parts, games.parts); CSS += games.css;
+  }
   // The Map part and what goes on it are in maps.js. An app without maps does not have that file.
   if (typeof SupertechMaps === 'function') {
     var maps = SupertechMaps({ make: make, str: str, num: num, error: function (m) { host_error(m); } });
@@ -751,6 +991,64 @@ function SupertechRuntime() {
         }
         if (table && (k === 'columns' || k === 'rows')) grid();
       } };
+  }
+  var players = []; // every Music part, so each can hear about the others
+  function buzz(seconds) { if (navigator.vibrate) navigator.vibrate(Math.min(10, Math.max(0, num(seconds, 0.5))) * 1000); }
+  function lines(v) { return (Array.isArray(v) ? v : str(v).split('\n')).map(str); }
+  /* The rows of a list. A row's detail and picture are on the same line as its words. */
+  function rowsOf(p) {
+    var d = lines(p.details), i = lines(p.pictures);
+    return lines(p.items).map(function (t, n) { return { text: t, detail: str(d[n]), picture: str(i[n]).trim() }; }).filter(function (r) { return r.text.trim() !== ''; });
+  }
+  function keepRows(p, all) {
+    p.items = all.map(function (r) { return r.text; }); p.details = all.map(function (r) { return r.detail; }); p.pictures = all.map(function (r) { return r.picture; });
+  }
+  function addRow(p, at, text, detail, picture) { // 0 means at the end
+    var all = rowsOf(p); at = Math.round(num(at, 0));
+    all.splice(at > 0 ? at - 1 : all.length, 0, { text: str(text), detail: str(detail), picture: str(picture) }); keepRows(p, all);
+  }
+  /* Rows to tap, with a search box if wanted. Used by List and ListPicker. */
+  function listing(p, done) {
+    var el = make('div', 'pt-list'), find = make('input', 'pt-input'), box = make('div'), all = [], on = [];
+    find.type = 'search'; find.placeholder = 'Search'; find.setAttribute('aria-label', 'Search the list'); find.oninput = draw; el.append(find, box);
+    function choose(n) { // n counts from 0; -1 clears
+      if (p.several && n >= 0) on = on.indexOf(n) < 0 ? on.concat(n).sort(function (a, b) { return a - b; }) : on.filter(function (x) { return x !== n; });
+      else on = n < 0 ? [] : [n];
+      var r = on.indexOf(n) < 0 ? {} : all[n];
+      p.chosen = str(r.text); p.detail = str(r.detail); p.position = r.text === undefined ? 0 : n + 1;
+      p.all = on.map(function (x) { return all[x].text; });
+      [].forEach.call(box.querySelectorAll('button'), function (b) { b.setAttribute('aria-pressed', on.indexOf(b.row) >= 0); });
+    }
+    function draw() {
+      var want = p.search ? find.value.trim().toLowerCase() : ''; find.style.display = p.search ? '' : 'none';
+      box.replaceChildren.apply(box, all.map(function (r, n) {
+        if ((r.text + ' ' + r.detail).toLowerCase().indexOf(want) < 0) return null;
+        var b = make('button'), t = make('span'); b.type = 'button'; b.row = n; t.textContent = r.text;
+        if (p_src({ source: r.picture })) { var i = make('img'); i.alt = ''; i.src = r.picture; b.append(i); }
+        if (r.detail) { var d = make('small'); d.textContent = r.detail; t.append(d); }
+        b.append(t); b.onclick = function () { choose(n); done(); };
+        if (on.length) b.setAttribute('aria-pressed', on.indexOf(n) >= 0);
+        return b;
+      }).filter(Boolean));
+      if (want && !box.firstChild) { var none = make('p'); none.textContent = 'Nothing matches that.'; box.append(none); }
+    }
+    function fresh() { all = rowsOf(p); choose(-1); draw(); }
+    return { el: el, apply: function (k, v) {
+      if (/^(items|details|pictures)$/.test(k)) fresh();
+      if (k === 'several') { choose(-1); draw(); }
+      if (k === 'search') draw();
+      if (k === 'rowColor') el.style.setProperty('--ink', v);
+      if (k === 'rowBack') el.style.setProperty('--back', v);
+      if (k === 'pickColor') el.style.setProperty('--pick', v);
+      if (k === 'rowSize') el.style.setProperty('--size', Math.max(8, num(v, 16)) + 'px');
+    }, call: {
+      add: function (text, detail, picture) { addRow(p, 0, text, detail, picture); fresh(); },
+      insert: function (at, text, detail, picture) { addRow(p, Math.max(1, num(at, 1)), text, detail, picture); fresh(); },
+      remove: function (at) { at = Math.round(num(at, 0)); var r = rowsOf(p); if (at < 1 || at > r.length) return; r.splice(at - 1, 1); keepRows(p, r); fresh(); },
+      choose: function (at) { at = Math.round(num(at, 0)); if (at < 1 || at > all.length) choose(-1); else if (on.indexOf(at - 1) < 0) choose(at - 1); },
+      read: function (what, at) { var r = all[Math.round(num(at, 0)) - 1]; return r ? r[what] : ''; },
+      count: function () { return all.length; }
+    } };
   }
   /* Give an element the width its settings ask for. The builder uses this for its slots too. */
   function size(node, p) {
@@ -941,7 +1239,7 @@ function SupertechPage(project, code, mode, saved) {
       'error:function(m){console.error(m)},' +
       'file:function(name,text,type){var a=document.createElement("a");a.href=URL.createObjectURL(new Blob([text],{type:type||"application/geo+json"}));a.download=name;a.click();setTimeout(function(){URL.revokeObjectURL(a.href)},5000)},' +
       'sense:function(kind,options,cb){return sensors.start(kind,options,cb)},' +
-      'link:function(kind,options,cb){return links.start(kind,options,cb)}};var sensors=(' + SupertechSensors.toString() + ')(document.body);';
+      'link:function(kind,options,cb){return(/^(video|sound|speech)$/.test(kind)?media:links).start(kind,options,cb)}};var sensors=(' + SupertechSensors.toString() + ')(document.body);';
   if (mode === 'export' && project.parts.some(function (p) { return p.type === 'BarcodeScanner'; })) {
     host = '/* Barcode reader: @zxing/library, https://github.com/zxing-js/library, Apache License 2.0 */' + SupertechBarcodes.toString() + ';' + host;
   }
@@ -949,6 +1247,10 @@ function SupertechPage(project, code, mode, saved) {
   if (mode === 'export' && has(function (t) { return /^(BluetoothClient|BluetoothLE|Serial|ActivityStarter)$/.test(t); })) {
     host += 'var links=(' + SupertechLinks.toString() + ')(document.body);';
   }
+  if (mode === 'export' && has(function (t) { return /^(Camcorder|SoundRecorder|SpeechRecognizer)$/.test(t); })) {
+    host += 'var media=(' + SupertechMedia.toString() + ')(document.body);';
+  }
+  if (has(function (t) { return /^(Sketchpad|Ball|ImageSprite)$/.test(t); })) host = SupertechGames.toString() + ';' + host;
   if (has(function (t) { return PARTS[t].group === 'Maps'; })) host = SupertechMaps.toString() + ';' + host;
   if (has(function (t) { return t === 'Map'; }) && typeof SupertechMapLibrary === 'function') {
     host = '/*! MapLibre GL JS, https://github.com/maplibre/maplibre-gl-js, 3-Clause BSD licence */' + SupertechMapLibrary.toString() + ';' + host;
