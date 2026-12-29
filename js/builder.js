@@ -61,6 +61,7 @@
         else if (d.kind === 'bool') part.props[d.key] = !!v;
         else if (d.kind === 'color') part.props[d.key] = colour(v, d.value);
         else if (d.kind === 'choice') { if (d.options.some(function (o) { return o[1] === v; })) part.props[d.key] = v; }
+        else if (d.kind === 'part') { if (raw.parts.some(function (o) { return o && o.id === v && d.of.indexOf(o.type) >= 0; })) part.props[d.key] = v; }
         else if (d.kind !== 'hidden') part.props[d.key] = String(v);
       });
       return part;
@@ -179,11 +180,16 @@
     });
     else k = kept[part.id] = { view: rt.create(part, null, { design: designMap }) };
     k.was = Object.assign({}, part.props);
+    if (part.type === 'ChartData2D' && part.props.source) k.view.set('key', part.props.key); // the other part may have new data
     if (k.view.feature) k.view.feature.name = part.name;
     if (k.view.el) rt.size(k.view.el, part.props);
     return k.view;
   }
   var designMap = {
+    part: function (id) { // for a chart that shows the data of another part
+      var part = partById(id); if (!part) return null;
+      return kept[id] ? kept[id].view : PARTS[part.type].invisible ? rt.create(part) : null;
+    },
     pick: function (id) { select(id); },
     moved: function (id, props) { // a map or a marker was dragged on the phone
       var part = partById(id);
@@ -327,11 +333,16 @@
     if (boxId && partById(boxId).type === 'Sketchpad' && PARTS[type].within) {
       var many = inside(boxId).length % 6 * 25; // beside the last one, not on top of it
       where = where || { x: 60 + many, y: 60 + many };
-    } else if (PARTS[type].within) {
+    } else if (type === 'ChartData2D') {
+      var others = inside(boxId).filter(function (p) { return p.type === type; }).length; // each one gets its own colour
+      where = { color: CHART_COLOURS[others % CHART_COLOURS.length] };
+      if (others) where.points = '1, 2\n2, 3\n3, 6\n4, 5'; // so it does not hide the first one
+    } else if (PARTS[type].group === 'Maps' && PARTS[type].within) {
       var map = partById(boxId); if (map.type !== 'Map') map = partById(map.parent);
       where = newShape(type, where ? where.latitude : map.props.latitude, where ? where.longitude : map.props.longitude, map.props.zoom);
     }
     if (!PARTS[type].invisible) settle(part, boxId, where);
+    if (part.props.bucket === '') part.props.bucket = 'app-' + uid(); // so two apps never share a place in a database
     project.parts.splice(beforeId ? project.parts.indexOf(partById(beforeId)) : project.parts.length, 0, part);
     selected = part.id; refresh(); changed();
   }
@@ -357,7 +368,11 @@
   /* ---- inspector ---- */
   function field(def, value, onchange) {
     var input;
-    if (def.kind === 'choice') {
+    if (def.kind === 'part') {
+      var parts = project.parts.filter(function (p) { return def.of.indexOf(p.type) >= 0; });
+      input = h('select', {}, [['', def.none || 'Nothing']].concat(parts.map(function (p) { return [p.id, p.name]; })).map(function (o) { return h('option', { textContent: o[1], value: o[0] }); }));
+      input.value = partById(value) ? value : ''; input.onchange = function () { onchange(input.value); };
+    } else if (def.kind === 'choice') {
       input = h('select', {}, def.options.map(function (o) { return h('option', { textContent: o[0], value: o[1] }); }));
       input.value = value; input.onchange = function () { onchange(input.value); };
     } else if (def.kind === 'bool') {
@@ -366,6 +381,16 @@
     } else if (def.kind === 'long') {
       input = h('textarea', { value: value, rows: 3 });
       input.oninput = function () { onchange(input.value); };
+      if (def.accept) { // a small file can be put inside the app
+        var pick = h('input', { type: 'file', accept: def.accept });
+        pick.setAttribute('aria-label', 'Choose a file for ' + def.label);
+        pick.onchange = function () {
+          var f = pick.files[0]; if (!f) return;
+          if (f.size > 500000) { alert('Please choose a file smaller than 500 KB.'); pick.value = ''; return; }
+          f.text().then(function (text) { input.value = text; onchange(text); });
+        };
+        return h('div', { className: 'field wide' }, [h('label', {}, [h('span', { textContent: def.label }), input]), pick]);
+      }
     } else if (def.kind === 'image' || def.kind === 'audio') {
       var most = def.kind === 'image' ? 700 : 1500, what = def.kind === 'image' ? 'picture' : 'sound';
       input = h('input', { type: 'url', value: /^data:/.test(value) ? '' : value, placeholder: 'https:// link to a ' + what });
@@ -399,6 +424,16 @@
     };
     return box;
   }
+  /* How to set up something outside Supertech, with text to copy. */
+  function steps(def) {
+    var copy = h('button', { className: 'btn', textContent: def.button, onclick: function () {
+      var done = function () { copy.textContent = 'Copied'; setTimeout(function () { copy.textContent = def.button; }, 2000); };
+      var byHand = function () { text.hidden = false; text.select(); };
+      if (navigator.clipboard) navigator.clipboard.writeText(def.copy).then(done, byHand); else byHand();
+    } }), text = h('textarea', { value: def.copy, rows: 6, readOnly: true, hidden: true });
+    text.setAttribute('aria-label', 'Text to copy');
+    return h('details', { className: 'steps' }, [h('summary', { textContent: def.title }), h('ol', {}, def.list.map(function (t) { return h('li', { textContent: t }); })), copy, text]);
+  }
   function drawInspector() {
     var box = $('inspector'), part = partById(selected);
     if (!part) {
@@ -423,7 +458,7 @@
     if (boxes.length && !PARTS[part.type].invisible) place.push(field({ label: 'Inside', kind: 'choice',
       options: (onMap && up ? [] : [[onMap ? 'Nothing yet' : 'The screen', '']]).concat(boxes.map(function (p) { return [p.name, p.id]; })) }, part.parent || '', function (v) { settle(part, v); select(part.id); changed(); }));
     // Some settings only matter for an exact width or in one kind of box.
-    var shown = function (d) { return d.kind !== 'hidden' && (!d.when || part.props[d.when[0]] === d.when[1]) && (!d.only || d.only === part.props.width || (up && d.only === up.type)); };
+    var shown = function (d) { return d.kind !== 'hidden' && (!d.when || (d.when[1] === true ? !!part.props[d.when[0]] : part.props[d.when[0]] === d.when[1])) && (!d.only || d.only === part.props.width || (up && d.only === up.type)); };
     var sideways = up && /^Horizontal/.test(up.type);
     var btn = function (text, fn) { return h('button', { className: 'btn', textContent: text, onclick: fn }); };
     box.replaceChildren(h('h2', { textContent: part.type }), h('div', { className: 'fields' }, [name].concat(place,
@@ -433,11 +468,11 @@
           if (d.key === 'width') { drawInspector(); $('inspector').querySelector('[data-key=width] select').focus(); }
           if (PARTS[part.type].props.some(function (o) { return o.when && o.when[0] === d.key; })) { drawInspector(); $('inspector').querySelector('[data-key=' + d.key + '] select').focus(); }
         });
-      }))), PARTS[part.type].box ? h('p', { className: 'hint', textContent: part.type === 'Sketchpad' ? 'While this is selected, the balls and sprites you click go on it, and you can drag them.' : part.type === 'Map' || onMap ? 'While this is selected, the markers and shapes you click go on it.' : 'While this box is selected, the parts you click go inside it. Click the empty screen first to add outside it.' }) : '',
-      PARTS[part.type].note ? h('p', { className: 'hint', textContent: PARTS[part.type].note }) : '', h('div', { className: 'acts' }, [
+      }))), PARTS[part.type].box ? h('p', { className: 'hint', textContent: part.type === 'Sketchpad' ? 'While this is selected, the balls and sprites you click go on it, and you can drag them.' : part.type === 'Chart' ? 'While this is selected, the ChartData2D and Trendline you click go on it.' : part.type === 'Map' || onMap ? 'While this is selected, the markers and shapes you click go on it.' : 'While this box is selected, the parts you click go inside it. Click the empty screen first to add outside it.' }) : '',
+      PARTS[part.type].note ? h('p', { className: 'hint', textContent: PARTS[part.type].note }) : '', PARTS[part.type].steps ? steps(PARTS[part.type].steps) : '', h('div', { className: 'acts' }, [
         btn('Duplicate', function () { duplicate(part); })].concat(
         (up && fixed(up)) || onMap ? [] : [btn(sideways ? 'Move left' : 'Move up', function () { move(part.id, -1); }), btn(sideways ? 'Move right' : 'Move down', function () { move(part.id, 1); })],
-        up ? [btn(up.type === 'Sketchpad' ? 'Select its Sketchpad' : onMap ? 'Select its map' : 'Select its box', function () { select(up.id); })] : [],
+        up ? [btn(up.type === 'Sketchpad' ? 'Select its Sketchpad' : up.type === 'Chart' ? 'Select its chart' : onMap ? 'Select its map' : 'Select its box', function () { select(up.id); })] : [],
         [btn('Remove', function () { remove(part.id); })])));
   }
 
@@ -622,6 +657,12 @@
       if (allowed.file && e.data.type) download(called, e.data.text, String(e.data.type)); // an answer saved by a Web part
       else if (allowed.file) download(called.replace(/(\.geojson)?$/, '.geojson'), String(e.data.text), 'application/geo+json');
     }
+    if (e.data.Supertech === 'sheet' && running) { // only shared Google Sheets, and never as the person who is signed in
+      var tellSheet = function (data) { if (frame.isConnected) frame.contentWindow.postMessage({ SupertechSense: Number(e.data.id), data: data }, '*'); };
+      if (!/^https:\/\/docs\.google\.com\/spreadsheets\/d\/[\w/-]+\?/.test(String(e.data.url))) { tellSheet({}); return; }
+      fetch(String(e.data.url), { credentials: 'omit' }).then(function (r) { return r.text().then(function (t) { tellSheet({ ok: r.ok, text: t }); }); }).catch(function () { tellSheet({}); });
+    }
+    if (e.data.Supertech === 'forget' && project.memory) { delete project.memory[String(e.data.key)]; changed(); }
     if (e.data.Supertech === 'save') { project.memory = project.memory || {}; project.memory[String(e.data.key)] = e.data.value; changed(); }
   });
 
@@ -696,7 +737,10 @@
       names[copy.name = base + n] = true;
       made[p.id] = copy.id = uid(); copies.push(copy);
     });
-    copies.forEach(function (c) { if (made[c.parent]) c.parent = made[c.parent]; });
+    copies.forEach(function (c) {
+      if (made[c.parent]) c.parent = made[c.parent];
+      PARTS[c.type].props.forEach(function (d) { if (d.kind === 'part' && made[c.props[d.key]]) c.props[d.key] = made[c.props[d.key]]; });
+    });
     var main = copies.find(function (c) { return c.id === made[part.id]; }), up = partById(part.parent);
     if (up && up.type === 'TableArrangement') { delete main.parent; settle(main, up.id); }
     if (up && up.type === 'Sketchpad') { main.props.x += 20; main.props.y += 20; }

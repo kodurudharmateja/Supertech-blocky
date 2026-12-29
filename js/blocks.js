@@ -19,14 +19,14 @@ window.SupertechBlocks = (function () {
       return list.length ? list.map(function (p) { return [p.name, p.id]; }) : [['(none)', 'none']];
     });
   }
-  /* Every marker and shape on a map, or every sprite on a Sketchpad, for blocks that name another one. */
+  /* Every marker and shape on a map, or every sprite on a Sketchpad, for blocks that name another one. A list of types also works. */
   function shapeMenu(on) {
     return new Blockly.FieldDropdown(function () {
-      var list = project ? project.parts.filter(function (p) { return PARTS[p.type] && PARTS[p.type].within && PARTS[p.type].within.indexOf(on) >= 0 && !PARTS[p.type].box; }) : [];
+      var list = project ? project.parts.filter(function (p) { return Array.isArray(on) ? on.indexOf(p.type) >= 0 : PARTS[p.type] && PARTS[p.type].within && PARTS[p.type].within.indexOf(on) >= 0 && !PARTS[p.type].box; }) : [];
       return list.length ? list.map(function (p) { return [p.name, p.id]; }) : [['(none)', 'none']];
     });
   }
-  /* An action's starting value is text, a number, { menu: choices } or { shapes: 'Map' }. */
+  /* An action's starting value is text, a number, { menu: choices }, { shapes: 'Map' } or { shapes: [types] }. */
   function isMenu(v) { return v !== null && typeof v === 'object'; }
   function screenMenu() {
     return new Blockly.FieldDropdown(function () {
