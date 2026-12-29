@@ -24,6 +24,15 @@
   }
   var gap = { key: 'gap', label: 'Space between parts', kind: 'number', value: 10 };
 
+  /* Shared by the sensors. */
+  function read(key, label, value) { return { key: key, label: label, kind: 'hidden', value: value === undefined ? 0 : value }; }
+  function sensor(more) {
+    return [{ key: 'on', label: 'On', kind: 'bool', value: true }].concat(more, [read('available', 'Is working', false), read('problem', 'Problem', '')]);
+  }
+  var every = { key: 'every', label: 'Seconds between readings', kind: 'number', value: 0.1 };
+  var cannot = ['fail', 'cannot work'];
+  var rare = 'Most phones will not run this one. Browsers keep it off, except Chrome on Android after you turn on “Generic Sensor Extra Classes” in chrome://flags. Elsewhere, Play gives you pretend controls.';
+
   window.PARTS = {
     Button: {
       group: 'Basics', about: 'Does something when tapped', color: '#C2185B', icon: '⬭',
@@ -204,13 +213,83 @@
         { key: 'ask', label: 'ask', args: [['url', 'link', 'https://']] },
         { key: 'pick', label: 'answer', returns: true, args: [['path', 'part named', 'name']] }]
     },
-    Location: {
-      group: 'Helpers', about: 'Finds where you are', color: '#33691E', icon: '⌖', invisible: true,
+    /* Sensors. `note` is shown under the settings. How each one is read is in sensors.js. */
+    AccelerometerSensor: {
+      group: 'Sensors', about: 'Feels shaking and movement', color: '#33691E', icon: '≋', invisible: true,
+      note: 'Needs a phone or tablet. On a computer, Play gives you pretend controls.',
+      props: sensor([
+        { key: 'force', label: 'Counts as a shake', kind: 'choice', value: 'normal', options: [['Gentle', 'gentle'], ['Normal', 'normal'], ['Hard', 'hard']], blocks: false },
+        { key: 'rest', label: 'Seconds between shakes', kind: 'number', value: 0.4 }, every,
+        read('x', 'Force x (sideways)'), read('y', 'Force y (up and down)'), read('z', 'Force z (through the screen)')]),
+      events: [['shake', 'is shaken'], ['change', 'feels movement'], cannot]
+    },
+    GyroscopeSensor: {
+      group: 'Sensors', about: 'Measures how fast the phone turns', color: '#33691E', icon: '↻', invisible: true,
+      note: 'Needs a phone or tablet. Speeds are in degrees a second. On a computer, Play gives you pretend controls.',
+      props: sensor([every, read('x', 'Turning speed x'), read('y', 'Turning speed y'), read('z', 'Turning speed z')]),
+      events: [['change', 'feels turning'], cannot]
+    },
+    OrientationSensor: {
+      group: 'Sensors', about: 'Tilt and compass direction', color: '#33691E', icon: '◭', invisible: true,
+      note: 'Needs a phone or tablet. Compass: 0 is north, 90 is east. Tilt direction is where a ball would roll: 0 is right, 90 is up. On a computer, Play gives you pretend controls.',
+      props: sensor([every, read('compass', 'Compass direction'), read('hasCompass', 'Has a compass', false),
+        read('pitch', 'Tilt front to back'), read('roll', 'Tilt side to side'),
+        read('angle', 'Tilt direction'), read('amount', 'Tilt amount (0 to 1)')]),
+      events: [['change', 'is tilted or turned'], cannot]
+    },
+    Pedometer: {
+      group: 'Sensors', about: 'Counts steps and distance', color: '#33691E', icon: '⇡', invisible: true,
+      note: 'Steps are worked out from movement, so they are close but not exact. Counting stops when the screen is off.',
       props: [
-        { key: 'latitude', label: 'Latitude', kind: 'hidden', value: 0 },
-        { key: 'longitude', label: 'Longitude', kind: 'hidden', value: 0 }],
-      events: [['found', 'finds the place'], ['fail', 'cannot find the place']],
-      methods: [{ key: 'find', label: 'find me', args: [] }]
+        { key: 'on', label: 'Count from the start', kind: 'bool', value: true, blocks: false },
+        { key: 'stride', label: 'Length of a step in metres', kind: 'number', value: 0.73 },
+        { key: 'timeout', label: 'Seconds still before it is a stop', kind: 'number', value: 2 },
+        read('steps', 'Steps'), read('walkSteps', 'Steps while walking steadily'), read('distance', 'Distance in metres'), read('seconds', 'Seconds spent moving'),
+        read('available', 'Is working', false), read('problem', 'Problem', '')],
+      events: [['step', 'counts a step'], ['walk', 'counts a steady walking step'], cannot],
+      methods: [{ key: 'start', label: 'start counting', args: [] }, { key: 'stop', label: 'stop counting', args: [] },
+        { key: 'reset', label: 'set back to zero', args: [] }, { key: 'save', label: 'remember the steps for next time', args: [] }]
+    },
+    BarcodeScanner: {
+      group: 'Sensors', about: 'Reads QR codes and barcodes', color: '#33691E', icon: '▩', invisible: true,
+      note: 'Opens the camera. People can also choose a picture of a code.',
+      props: [read('result', 'Result', ''), read('kind', 'Kind of code', '')],
+      events: [['scanned', 'reads a code'], ['closed', 'is closed without a code']],
+      methods: [{ key: 'scan', label: 'scan a code', args: [] }]
+    },
+    Location: {
+      group: 'Sensors', about: 'Finds where you are', color: '#33691E', icon: '⌖', invisible: true,
+      note: 'Street addresses need a free key from geoapify.com. Anyone who has your app can see the key. Geoapify asks free users to show “Powered by Geoapify” and “© OpenStreetMap contributors” in the app.',
+      props: [
+        { key: 'follow', label: 'Keep following', kind: 'bool', value: false },
+        { key: 'metres', label: 'Metres between moves', kind: 'number', value: 5 },
+        { key: 'every', label: 'Seconds between moves', kind: 'number', value: 1 },
+        { key: 'key', label: 'Key for addresses', kind: 'text', value: '', blocks: false },
+        read('latitude', 'Latitude'), read('longitude', 'Longitude'),
+        read('altitude', 'Altitude in metres'), read('hasAltitude', 'Knows the altitude', false), read('accuracy', 'Accuracy in metres'), read('speed', 'Speed in metres a second'),
+        read('address', 'Address', ''), read('foundLatitude', 'Latitude of the address'), read('foundLongitude', 'Longitude of the address'), read('problem', 'Problem', '')],
+      events: [['found', 'finds the place'], ['move', 'moves'], ['address', 'gets an address'], ['spot', 'finds an address on the map'], ['fail', 'cannot find the place']],
+      methods: [{ key: 'find', label: 'find me', args: [] }, { key: 'here', label: 'get the address of this place', args: [] },
+        { key: 'addressOf', label: 'get the address of', args: [['latitude', 'latitude', 28.6129], ['longitude', 'longitude', 77.2295]] },
+        { key: 'spot', label: 'find the position of', args: [['text', 'address', 'India Gate, New Delhi']] }]
+    },
+    NearField: {
+      group: 'Sensors', about: 'Reads and writes NFC tags', color: '#33691E', icon: '⊚', invisible: true,
+      note: 'Works in Chrome on Android phones that have NFC. Start it from a button tap. Elsewhere, Play gives you pretend tags.',
+      props: [read('text', 'Text on the tag', ''), read('problem', 'Problem', '')],
+      events: [['tag', 'reads a tag'], ['written', 'has written a tag'], cannot],
+      methods: [{ key: 'start', label: 'start reading tags', args: [] }, { key: 'stop', label: 'stop', args: [] },
+        { key: 'write', label: 'write on the next tag', args: [['text', '', 'Hello']] }]
+    },
+    MagneticFieldSensor: {
+      group: 'Sensors', about: 'Measures magnets nearby', color: '#33691E', icon: '∩', invisible: true, note: rare,
+      props: sensor([every, read('strength', 'Strength in microtesla'), read('x', 'Strength x'), read('y', 'Strength y'), read('z', 'Strength z')]),
+      events: [['change', 'has a new reading'], cannot]
+    },
+    LightSensor: {
+      group: 'Sensors', about: 'Measures brightness', color: '#33691E', icon: '☼', invisible: true, note: rare,
+      props: sensor([every, read('lux', 'Brightness in lux'), read('average', 'Average of the last 10')]),
+      events: [['change', 'has a new reading'], cannot]
     },
     Timer: {
       group: 'Helpers', about: 'Repeats on a beat', color: '#558B2F', icon: '◷', invisible: true,
@@ -247,7 +326,7 @@
     return out;
   };
 
-  window.PART_GROUPS = ['Basics', 'Layout', 'Choices', 'Media', 'Helpers'];
+  window.PART_GROUPS = ['Basics', 'Layout', 'Choices', 'Media', 'Sensors', 'Helpers'];
 
   /* Forget any `parent` that is not a box on the same screen, or that makes a loop. */
   window.fixParents = function (parts) {

@@ -372,7 +372,8 @@
           part.props[d.key] = v; drawPhone(); changed();
           if (d.key === 'width') { drawInspector(); $('inspector').querySelector('[data-key=width] select').focus(); }
         });
-      }))), PARTS[part.type].box ? h('p', { className: 'hint', textContent: 'While this box is selected, the parts you click go inside it. Click the empty screen first to add outside it.' }) : '', h('div', { className: 'acts' }, [
+      }))), PARTS[part.type].box ? h('p', { className: 'hint', textContent: 'While this box is selected, the parts you click go inside it. Click the empty screen first to add outside it.' }) : '',
+      PARTS[part.type].note ? h('p', { className: 'hint', textContent: PARTS[part.type].note }) : '', h('div', { className: 'acts' }, [
         btn('Duplicate', function () { duplicate(part); })].concat(
         up && fixed(up) ? [] : [btn(sideways ? 'Move left' : 'Move up', function () { move(part.id, -1); }), btn(sideways ? 'Move right' : 'Move down', function () { move(part.id, 1); })],
         up ? [btn('Select its box', function () { select(up.id); })] : [],
@@ -380,15 +381,92 @@
   }
 
   /* ---- play ---- */
-  var placeOk = null; // has this run been allowed to use the location?
+  /* Sensors for the running app. It asks with a message, and sensors.js does the work. */
+  var senses = {}, allowed = {}, sensors = SupertechSensors($('phone-screen').parentNode);
+  var questions = { place: 'This app wants to know where you are. Allow it for this run?', scan: 'This app wants to use the camera to scan a code. Allow it for this run?',
+    nfc: 'This app wants to read and write NFC tags. Allow it for this run?' };
+  function sense(frame, ask) {
+    var id = Number(ask.id), kind = ask.kind, o = ask.options || {}, me = { kind: kind, stop: function () {}, pretend: false };
+    if (!running || !id || senses[id] || sensors.kinds.indexOf(kind) < 0 || Object.keys(senses).length >= 30) return;
+    me.write = kind === 'nfc' && typeof o.write === 'string' ? o.write.slice(0, 5000) : null;
+    me.tell = function (data) {
+      if (senses[id] !== me) return;
+      // With no real sensor here, offer controls that act like one.
+      if (data.missing && pretend[kind]) { me.pretend = true; drawPretend(); return; }
+      if (kind === 'scan' || (kind === 'place' && !o.follow) || data.written) { delete senses[id]; drawPretend(); }
+      if (frame.isConnected) frame.contentWindow.postMessage({ SupertechSense: id, data: data }, '*');
+    };
+    senses[id] = me;
+    if (questions[kind] && allowed[kind] === undefined) allowed[kind] = confirm(questions[kind]);
+    if (questions[kind] && !allowed[kind]) { me.tell(kind === 'scan' ? { closed: true } : { problem: 'This was not allowed.', missing: false }); return; }
+    me.stop = sensors.start(kind, { follow: !!o.follow, write: me.write === null ? undefined : me.write }, me.tell);
+  }
+  function stopSenses() {
+    Object.keys(senses).forEach(function (id) { senses[id].stop(); });
+    sensors.hush(); senses = {}; allowed = {}; fake = { pitch: 0, roll: 0, compass: 0, magnet: 45, light: 300, tag: 'Hello from a tag' }; drawPretend();
+  }
+
+  /* ---- pretend sensors, for trying an app on a computer ---- */
+  var fake = {}, moves = [], calm, still;
+  function send(kind, data) {
+    Object.keys(senses).forEach(function (id) { var s = senses[id]; if (s && s.kind === kind && s.pretend) s.tell(data); });
+  }
+  function force(extra) { // gravity for the way the pretend phone is held
+    var r = Math.PI / 180, p = fake.pitch * r, q = fake.roll * r;
+    return { x: 9.8 * Math.sin(q) * Math.cos(p), y: -9.8 * Math.sin(p), z: 9.8 * Math.cos(p) * Math.cos(q) + (extra || 0) };
+  }
+  function hold() { // a phone never stops sending movement, even when it lies still
+    send('motion', force(moves.shift()));
+  }
+  var pretend = { motion: true, turn: true, tilt: true, magnet: true, light: true, nfc: true };
+  function drawPretend() {
+    var on = {}, box = $('pretend'), kids = [];
+    Object.keys(senses).forEach(function (id) { if (senses[id].pretend) on[senses[id].kind] = true; });
+    var key = Object.keys(on).sort().join();
+    if (!key) { box.hidden = true; box.dataset.key = ''; box.replaceChildren(); clearInterval(calm); clearTimeout(still); return; }
+    if (box.dataset.key === key) return; // keep the slider that is being moved
+    box.dataset.key = key; box.hidden = false;
+    var slider = function (label, name, min, max, moved) {
+      var s = h('input', { type: 'range', min: min, max: max, value: fake[name] }), n = h('output', { textContent: fake[name] });
+      s.oninput = function () { var by = Number(s.value) - fake[name]; fake[name] = Number(s.value); n.textContent = s.value; moved(by); };
+      return h('label', {}, [h('span', {}, [label + ' ', n]), s]);
+    };
+    var leaned = function (axis) { return function (by) {
+      var t = { x: 0, y: 0, z: 0 }; t[axis] = by * 20;
+      send('turn', t); clearTimeout(still); still = setTimeout(function () { send('turn', { x: 0, y: 0, z: 0 }); }, 150);
+      send('tilt', { pitch: fake.pitch, roll: fake.roll, compass: fake.compass });
+    }; };
+    var btn = function (text, fn) { return h('button', { className: 'btn', textContent: text, onclick: fn }); };
+    if (on.motion) kids.push(h('div', { className: 'acts' }, [
+      btn('Shake', function () { moves = [25, -25, 25, -25, 25, -25]; }),
+      btn('Take a step', function () { moves = [4, 6, 6, 4, 0, -3, -4, -4, -3]; })]));
+    if (on.motion || on.tilt || on.turn) kids.push(slider('Tilt front to back', 'pitch', -90, 90, leaned('x')), slider('Tilt side to side', 'roll', -90, 90, leaned('y')));
+    if (on.tilt || on.turn) kids.push(slider('Compass direction', 'compass', 0, 359, leaned('z')));
+    if (on.magnet) kids.push(slider('Magnet strength', 'magnet', 0, 200, function () { send('magnet', { x: 0, y: fake.magnet, z: 0 }); }));
+    if (on.light) kids.push(slider('Brightness', 'light', 0, 1000, function () { send('light', { lux: fake.light }); }));
+    if (on.nfc) {
+      var tag = h('input', { type: 'text', value: fake.tag, className: 'find', oninput: function () { fake.tag = tag.value; } });
+      tag.setAttribute('aria-label', 'Text on the pretend tag');
+      kids.push(h('div', { className: 'acts' }, [tag, btn('Touch the pretend tag', function () {
+        var writer = Object.keys(senses).map(function (id) { return senses[id]; }).find(function (s) { return s.kind === 'nfc' && s.pretend && s.write !== null; });
+        if (writer) { tag.value = fake.tag = writer.write; writer.tell({ written: true }); return; }
+        send('nfc', { text: fake.tag });
+      })]));
+    }
+    box.replaceChildren.apply(box, [h('h3', { textContent: 'Pretend sensors' }), h('p', { textContent: 'This device does not have these sensors, so use these controls to try your app.' })].concat(kids));
+    // Give each sensor a first reading, like a phone lying on a table.
+    clearInterval(calm); if (on.motion) calm = setInterval(hold, 20);
+    send('turn', { x: 0, y: 0, z: 0 }); send('tilt', { pitch: fake.pitch, roll: fake.roll, compass: fake.compass });
+    send('magnet', { x: 0, y: fake.magnet, z: 0 }); send('light', { lux: fake.light });
+  }
   function showError(text) { $('run-error').textContent = text; }
   function stop() {
     if (!running) return;
-    running = false; $('play').textContent = 'Play'; drawPhone();
+    running = false; stopSenses(); $('play').textContent = 'Play'; drawPhone();
   }
   function play() {
     if (running) return stop();
-    showError(''); running = true; placeOk = null; drawScreens(); $('play').textContent = 'Stop';
+    showError(''); stopSenses(); running = true; drawScreens(); $('play').textContent = 'Stop';
     $('hidden-parts').replaceChildren();
     var frame = h('iframe', { title: project.name + ', running' });
     frame.setAttribute('sandbox', 'allow-scripts'); // the app cannot reach this page or its saved projects
@@ -399,14 +477,8 @@
     var frame = $('phone-screen').querySelector('iframe');
     if (!frame || e.source !== frame.contentWindow || !e.data) return;
     if (e.data.Supertech === 'error') showError(String(e.data.message));
-    if (e.data.Supertech === 'locate') {
-      var reply = function (place) { if (frame.isConnected) frame.contentWindow.postMessage({ SupertechPlace: place }, '*'); };
-      if (placeOk === null) placeOk = confirm('This app wants to know where you are. Allow it for this run?');
-      if (!placeOk || !navigator.geolocation) { reply(null); return; }
-      navigator.geolocation.getCurrentPosition(function (p) {
-        reply({ latitude: p.coords.latitude, longitude: p.coords.longitude });
-      }, function () { reply(null); }, { timeout: 15000 });
-    }
+    if (e.data.Supertech === 'sense') sense(frame, e.data);
+    if (e.data.Supertech === 'unsense' && senses[e.data.id]) { senses[e.data.id].stop(); delete senses[e.data.id]; drawPretend(); }
     if (e.data.Supertech === 'save') { project.memory = project.memory || {}; project.memory[String(e.data.key)] = e.data.value; changed(); }
   });
 

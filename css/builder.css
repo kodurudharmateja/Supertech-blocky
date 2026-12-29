@@ -83,3 +83,12 @@ dialog h3 { margin: 20px 0 10px; font-size: 20px; }
 #screens button { border: 1.5px solid var(--line); background: #fff; border-radius: 6px; padding: 4px 12px; min-height: 36px; font-weight: 600; font-size: 15px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 #screens button[aria-pressed=true] { background: var(--ink); border-color: var(--ink); color: #fff; }
 #screens .add { border-style: dashed; border-color: var(--ink); background: none; }
+
+.try .phone { position: relative; }
+#pretend { width: 300px; display: grid; gap: 8px; padding: 14px; border: 1.5px dashed var(--ink); border-radius: 8px; background: #fff; }
+#pretend[hidden] { display: none; }
+#pretend h3 { font-size: 19px; }
+#pretend p { margin: 0; font-size: 15px; color: var(--soft); }
+#pretend .acts { margin: 0; }
+#pretend label { display: grid; font-weight: 600; font-size: 15px; }
+#pretend input[type=range] { width: 100%; height: 30px; accent-color: var(--pink); }
