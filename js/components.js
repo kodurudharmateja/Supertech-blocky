@@ -33,6 +33,29 @@
   var cannot = ['fail', 'cannot work'];
   var rare = 'Most phones will not run this one. Browsers keep it off, except Chrome on Android after you turn on “Generic Sensor Extra Classes” in chrome://flags. Elsewhere, Play gives you pretend controls.';
 
+  /* Shared by the parts that go on a map. */
+  var onMap = ['Map', 'FeatureCollection'];
+  var words = [
+    { key: 'title', label: 'Title', kind: 'text', value: '' }, { key: 'description', label: 'Description', kind: 'long', value: '' },
+    { key: 'infobox', label: 'Show title when tapped', kind: 'bool', value: true }, { key: 'draggable', label: 'People can drag it', kind: 'bool', value: false }];
+  function ink(fill, solid, thick) {
+    return (fill ? [{ key: 'fill', label: 'Fill colour', kind: 'color', value: fill }, { key: 'fillOpacity', label: 'Fill opacity (0 to 100)', kind: 'number', value: solid }] : []).concat([
+      { key: 'stroke', label: 'Line colour', kind: 'color', value: '#4527a0' }, { key: 'strokeOpacity', label: 'Line opacity (0 to 100)', kind: 'number', value: 100 },
+      { key: 'strokeWidth', label: 'Line thickness', kind: 'number', value: thick }]);
+  }
+  var middle = [read('centreLatitude', 'Latitude of the middle'), read('centreLongitude', 'Longitude of the middle')];
+  var latLon = [['latitude', 'latitude', 28.6129], ['longitude', 'longitude', 77.2295]];
+  var from = { menu: [['nearest edge', 'edge'], ['middle', 'centre']] };
+  var shapeEvents = [['tap', 'is tapped'], ['hold', 'is held for a moment'], ['start', 'starts to be dragged'], ['drag', 'is dragged'], ['stop', 'is dropped']];
+  var shapeMethods = [
+    { key: 'moveTo', label: 'move to', args: latLon },
+    { key: 'distanceTo', label: 'metres to', returns: true, args: latLon.concat([['how', 'from its', from]]) },
+    { key: 'distanceToShape', label: 'metres to', returns: true, args: [['other', '', { shapes: true }], ['how', 'measured from the', from]] },
+    { key: 'showInfo', label: 'show its title', args: [] }, { key: 'hideInfo', label: 'hide its title', args: [] }];
+  var onShapes = [['featuretap', 'has a shape tapped'], ['featurehold', 'has a shape held'], ['featurestart', 'has a shape start to be dragged'], ['featuredrag', 'has a shape dragged'], ['featurestop', 'has a shape dropped']];
+  var looks = [['title', 'title'], ['description', 'description'], ['visible', 'visible'], ['can be dragged', 'draggable'], ['fill colour', 'fill'], ['fill opacity', 'fillOpacity'],
+    ['line colour', 'stroke'], ['line thickness', 'strokeWidth'], ['latitude', 'latitude'], ['longitude', 'longitude'], ['radius', 'radius'], ['points', 'points'], ['picture', 'image']];
+
   window.PARTS = {
     Button: {
       group: 'Basics', about: 'Does something when tapped', color: '#C2185B', icon: '⬭',
@@ -291,6 +314,109 @@
       props: sensor([every, read('lux', 'Brightness in lux'), read('average', 'Average of the last 10')]),
       events: [['change', 'has a new reading'], cannot]
     },
+    /* Maps. A part with `within` can only go inside those parts. How it all works is in maps.js. */
+    Map: {
+      group: 'Maps', about: 'Shows a map of anywhere', color: '#00695C', icon: '🗺', box: true,
+      note: 'Needs the internet. Select the map, then drag or zoom it here to choose what people see first. The aerial picture shows fields and rivers but not houses, and is free only for apps that do not earn money.',
+      props: [
+        { key: 'latitude', label: 'Latitude of the middle', kind: 'number', value: 28.6129 },
+        { key: 'longitude', label: 'Longitude of the middle', kind: 'number', value: 77.2295 },
+        { key: 'zoom', label: 'Zoom (1 to 20)', kind: 'number', value: 13 },
+        { key: 'turn', label: 'Direction at the top (0 = north)', kind: 'number', value: 0 },
+        { key: 'kind', label: 'Kind of map', kind: 'choice', value: 'roads', options: [['Roads', 'roads'], ['Aerial', 'aerial'], ['Terrain', 'terrain'], ['My own link', 'custom']] },
+        { key: 'link', label: 'Link for my own map, with {z} {x} {y}', kind: 'text', value: '', blocks: false, when: ['kind', 'custom'] },
+        { key: 'credit', label: 'Who made that map', kind: 'text', value: '', blocks: false, when: ['kind', 'custom'] },
+        { key: 'height', label: 'Height', kind: 'number', value: 300 },
+        { key: 'pan', label: 'People can move it', kind: 'bool', value: true },
+        { key: 'pinch', label: 'People can zoom it', kind: 'bool', value: true },
+        { key: 'spin', label: 'People can turn it', kind: 'bool', value: false },
+        { key: 'user', label: 'Show where the person is', kind: 'bool', value: false },
+        { key: 'zoomButtons', label: 'Show zoom buttons', kind: 'bool', value: false },
+        { key: 'compass', label: 'Show compass', kind: 'bool', value: false },
+        { key: 'scale', label: 'Show scale', kind: 'bool', value: false },
+        { key: 'units', label: 'Scale in', kind: 'choice', value: 'metric', options: [['Metres', 'metric'], ['Feet and miles', 'imperial']], blocks: false },
+        read('tapLatitude', 'Tapped latitude'), read('tapLongitude', 'Tapped longitude'),
+        read('userLatitude', 'Latitude of the person'), read('userLongitude', 'Longitude of the person'),
+        read('north', 'North edge'), read('south', 'South edge'), read('east', 'East edge'), read('west', 'West edge'),
+        read('feature', 'Name of the last shape', ''), read('featureTitle', 'Title of the last shape', ''), read('featureKind', 'Kind of the last shape', ''),
+        read('names', 'Names of all shapes', ''), read('loaded', 'Number of shapes loaded'), read('problem', 'Problem', ''), width, visible],
+      events: [['ready', 'is ready'], ['tap', 'is tapped'], ['doubletap', 'is double tapped'], ['longtap', 'is held for a moment'], ['move', 'shows a new area'], ['zoom', 'is zoomed']].concat(onShapes,
+        [['loaded', 'has loaded shapes'], ['invalid', 'is given a place that does not exist'], ['fail', 'has a problem']]),
+      methods: [
+        { key: 'panTo', label: 'move to', args: [['latitude', 'latitude', 28.6129], ['longitude', 'longitude', 77.2295], ['zoom', 'zoom', 15]] },
+        { key: 'fit', label: 'show every shape', args: [] },
+        { key: 'addMarker', label: 'add a marker at', args: [['latitude', 'latitude', 28.6129], ['longitude', 'longitude', 77.2295], ['name', 'named', 'India Gate']] },
+        { key: 'change', label: 'for the shape', args: [['name', 'named', 'India Gate'], ['key', 'set', { menu: looks }], ['value', 'to', 'Hello']] },
+        { key: 'read', label: 'for the shape', returns: true, args: [['name', 'named', 'India Gate'], ['key', 'get', { menu: looks }]] },
+        { key: 'forget', label: 'remove the shape', args: [['name', 'named', 'India Gate']] },
+        { key: 'load', label: 'load shapes from', args: [['url', 'GeoJSON link', 'https://']] },
+        { key: 'fromText', label: 'add shapes from', args: [['text', 'GeoJSON text', '']] },
+        { key: 'text', label: 'all shapes as GeoJSON text', returns: true, args: [] },
+        { key: 'save', label: 'save all shapes', args: [['name', 'in a file named', 'my map']] }]
+    },
+    Marker: {
+      group: 'Maps', about: 'A pin on a map', color: '#00695C', icon: '📍', within: onMap,
+      props: [
+        { key: 'latitude', label: 'Latitude', kind: 'number', value: 28.6129 }, { key: 'longitude', label: 'Longitude', kind: 'number', value: 77.2295 }].concat(words, [
+        { key: 'image', label: 'Picture instead of a pin', kind: 'image', value: '' },
+        { key: 'pinWidth', label: 'Width', kind: 'number', value: 30 }, { key: 'pinHeight', label: 'Height', kind: 'number', value: 40 },
+        { key: 'across', label: 'Its place is at the', kind: 'choice', value: 'center', options: [['Left', 'left'], ['Centre', 'center'], ['Right', 'right']], blocks: false },
+        { key: 'down', label: 'and at the', kind: 'choice', value: 'bottom', options: [['Top', 'top'], ['Middle', 'center'], ['Bottom', 'bottom']], blocks: false }], ink('#c2185b', 100, 2), [visible]),
+      events: shapeEvents,
+      methods: [shapeMethods[0], { key: 'bearingTo', label: 'direction to', returns: true, args: latLon }, { key: 'bearingToShape', label: 'direction to', returns: true, args: [['other', '', { shapes: true }]] }].concat(shapeMethods.slice(1))
+    },
+    Circle: {
+      group: 'Maps', about: 'A circle measured in metres', color: '#00695C', icon: '◯', within: onMap,
+      props: [
+        { key: 'latitude', label: 'Latitude of the middle', kind: 'number', value: 28.6129 }, { key: 'longitude', label: 'Longitude of the middle', kind: 'number', value: 77.2295 },
+        { key: 'radius', label: 'Radius in metres', kind: 'number', value: 500 }].concat(words, ink('#c2185b', 30, 3), [visible]),
+      events: shapeEvents, methods: shapeMethods
+    },
+    LineString: {
+      group: 'Maps', about: 'A route or path', color: '#00695C', icon: '〰', within: onMap,
+      note: 'Points are latitude, then longitude. To draw a route, set the points to the points of a Navigation part.',
+      props: [{ key: 'points', label: 'Points, one per line', kind: 'long', value: '' }].concat(words, ink(null, 0, 5), middle, [visible]),
+      events: shapeEvents, methods: shapeMethods
+    },
+    Polygon: {
+      group: 'Maps', about: 'An area with any corners', color: '#00695C', icon: '⬠', within: onMap,
+      note: 'Corners are latitude, then longitude. For a second hole, leave an empty line.',
+      props: [{ key: 'points', label: 'Corners, one per line', kind: 'long', value: '' }, { key: 'holes', label: 'Corners of holes', kind: 'long', value: '' }].concat(words, ink('#c2185b', 30, 3), middle, [visible]),
+      events: shapeEvents, methods: shapeMethods
+    },
+    Rectangle: {
+      group: 'Maps', about: 'An area between four edges', color: '#00695C', icon: '▭', within: onMap,
+      props: [
+        { key: 'north', label: 'North edge (latitude)', kind: 'number', value: 28.62 }, { key: 'south', label: 'South edge (latitude)', kind: 'number', value: 28.6 },
+        { key: 'east', label: 'East edge (longitude)', kind: 'number', value: 77.24 }, { key: 'west', label: 'West edge (longitude)', kind: 'number', value: 77.22 }].concat(words, ink('#c2185b', 30, 3), middle, [visible]),
+      events: shapeEvents, methods: shapeMethods
+    },
+    FeatureCollection: {
+      group: 'Maps', about: 'Many shapes from a GeoJSON file', color: '#00695C', icon: '⁂', box: true, within: ['Map'],
+      note: 'GeoJSON is the usual file for map shapes. The website with the file must allow other sites to read it (CORS).',
+      props: [
+        { key: 'source', label: 'Link to a GeoJSON file', kind: 'text', value: '' },
+        { key: 'geojson', label: 'Or paste GeoJSON here', kind: 'long', value: '' },
+        read('feature', 'Name of the last shape', ''), read('featureTitle', 'Title of the last shape', ''), read('featureKind', 'Kind of the last shape', ''),
+        read('loaded', 'Number of shapes loaded'), read('problem', 'Problem', ''), visible],
+      events: onShapes.concat([['loaded', 'has loaded shapes'], ['fail', 'cannot load']]),
+      methods: [{ key: 'load', label: 'load', args: [['url', 'GeoJSON link', 'https://']] }]
+    },
+    Navigation: {
+      group: 'Maps', about: 'Finds a route between two places', color: '#00695C', icon: '➤', invisible: true,
+      note: 'Needs a free key from openrouteservice (account.heigit.org). Anyone who has your app can see the key. Show “© openrouteservice.org by HeiGIT, © OpenStreetMap contributors” in the app.',
+      props: [
+        { key: 'key', label: 'Key', kind: 'text', value: '', blocks: false },
+        { key: 'way', label: 'Travel by', kind: 'choice', value: 'walk', options: [['Walking', 'walk'], ['Car', 'drive'], ['Bicycle', 'cycle'], ['Wheelchair', 'wheelchair']] },
+        { key: 'startLatitude', label: 'Start latitude', kind: 'number', value: 28.6129 }, { key: 'startLongitude', label: 'Start longitude', kind: 'number', value: 77.2295 },
+        { key: 'endLatitude', label: 'End latitude', kind: 'number', value: 28.6315 }, { key: 'endLongitude', label: 'End longitude', kind: 'number', value: 77.2167 },
+        { key: 'language', label: 'Language', kind: 'choice', value: 'en', options: [['English', 'en'], ['Spanish', 'es'], ['French', 'fr'], ['German', 'de'], ['Italian', 'it'], ['Portuguese', 'pt']] },
+        read('steps', 'Directions', ''), read('points', 'Points of the route', ''), read('distance', 'Distance in metres'), read('seconds', 'Seconds it takes'),
+        read('answer', 'Whole answer', ''), read('problem', 'Problem', '')],
+      events: [['found', 'finds a route'], ['fail', 'cannot find a route']],
+      methods: [{ key: 'go', label: 'get directions', args: [] },
+        { key: 'route', label: 'get directions', args: [['a', 'from latitude', 28.6129], ['b', 'longitude', 77.2295], ['c', 'to latitude', 28.6315], ['d', 'longitude', 77.2167]] }]
+    },
     Timer: {
       group: 'Helpers', about: 'Repeats on a beat', color: '#558B2F', icon: '◷', invisible: true,
       props: [
@@ -326,7 +452,27 @@
     return out;
   };
 
-  window.PART_GROUPS = ['Basics', 'Layout', 'Choices', 'Media', 'Sensors', 'Helpers'];
+  window.PART_GROUPS = ['Basics', 'Layout', 'Choices', 'Media', 'Maps', 'Sensors', 'Helpers'];
+
+  /* Can a part of this type go inside that box? No box means straight on the screen. */
+  window.canHold = function (boxType, type) {
+    var def = PARTS[type], box = boxType && PARTS[boxType];
+    if (def.within) return !!box && def.within.indexOf(boxType) >= 0;
+    return !box || (!!box.box && !def.invisible && boxType !== 'Map' && !box.within);
+  };
+
+  /* Where a new marker or shape goes: around a place, at a size that suits the zoom. */
+  window.newShape = function (type, lat, lon, zoom) {
+    var r = function (n) { return Math.round(n * 1e6) / 1e6; };
+    var x = 60 * 360 / 256 / Math.pow(2, zoom), y = x * Math.cos(lat * Math.PI / 180); // 60 pixels
+    var at = function (list) { return list.map(function (a) { return r(lat + a[1] * y) + ', ' + r(lon + a[0] * x); }).join('\n'); };
+    if (type === 'Marker') return { latitude: r(lat), longitude: r(lon) };
+    if (type === 'Circle') return { latitude: r(lat), longitude: r(lon), radius: Math.max(1, Math.round(y * 111195)) };
+    if (type === 'LineString') return { points: at([[-1, -0.6], [-0.2, 0.5], [0.3, -0.2], [1, 0.6]]) };
+    if (type === 'Polygon') return { points: at([[0, 1], [1, 0.2], [0.6, -0.9], [-0.6, -0.9], [-1, 0.2]]) };
+    if (type === 'Rectangle') return { north: r(lat + y * 0.7), south: r(lat - y * 0.7), east: r(lon + x), west: r(lon - x) };
+    return {};
+  };
 
   /* Forget any `parent` that is not a box on the same screen, or that makes a loop. */
   window.fixParents = function (parts) {
@@ -335,7 +481,7 @@
     parts.forEach(function (p) {
       var up = byId[p.parent];
       if (!p.parent) { delete p.parent; return; }
-      if (!up || !PARTS[up.type] || !PARTS[up.type].box || up.screen !== p.screen || !PARTS[p.type] || PARTS[p.type].invisible) { delete p.parent; return; }
+      if (!up || !PARTS[up.type] || !PARTS[p.type] || up.screen !== p.screen || !canHold(up.type, p.type)) { delete p.parent; return; }
       for (var n = 0; up; up = byId[up.parent]) if (up === p || ++n > parts.length) { delete p.parent; return; }
     });
     return parts;

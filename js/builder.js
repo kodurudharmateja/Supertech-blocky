@@ -97,6 +97,9 @@
     $('phone-name').textContent = project.name;
     drawScreens();
     if (running) return;
+    // Redrawing must not jump a scrolling box back to its start.
+    var was = {};
+    $('phone-screen').querySelectorAll('.slot.holds').forEach(function (s) { was[s.dataset.id] = [s.firstChild.scrollLeft, s.firstChild.scrollTop]; });
     var root = h('div', { className: 'pt-app design' });
     root.style.background = screenById(current).fill;
     root.onclick = function () { select('screen'); };
@@ -104,16 +107,21 @@
     var views = {}, slots = {}, kids = {};
     project.parts.forEach(function (part) {
       var pick = function (e) { e.stopPropagation(); select(part.id); };
-      if (PARTS[part.type].invisible) {
+      if (PARTS[part.type].invisible || PARTS[part.type].within) { // things on a map are easy to miss, so they get a chip too
+        if (PARTS[part.type].within) { if (part.screen !== current) return; views[part.id] = keep(part); }
         var chip = h('button', { className: 'chip', textContent: PARTS[part.type].icon + ' ' + part.name, onclick: pick });
         chip.setAttribute('aria-pressed', selected === part.id);
         $('hidden-parts').append(chip); return;
       }
       if (part.screen !== current) return;
-      var view = views[part.id] = rt.create(part), isBox = !!view.box, up = partById(part.parent);
+      var view = views[part.id] = part.type === 'Map' ? keep(part) : rt.create(part), isBox = !!view.box, up = partById(part.parent);
       view.el.inert = !isBox; view.el.style.display = '';
       var slot = slots[part.id] = h('div', { className: 'slot' + (isBox ? ' holds' : '') + (selected === part.id ? ' on' : '') + (part.props.visible ? '' : ' ghost'), tabIndex: 0, draggable: true, onclick: pick }, [view.el]);
       rt.size(slot, part.props);
+      if (part.type === 'Map') { // when it is selected, dragging moves the map and not the part
+        var busy = !!family(part.id)[selected];
+        slot.draggable = !busy; view.box.choose(busy);
+      }
       slot.setAttribute('role', isBox ? 'group' : 'button'); slot.setAttribute('aria-label', part.name + ', ' + part.type);
       slot.onkeydown = function (e) {
         if (e.target !== slot) return; // a part inside this box handles its own keys
@@ -134,14 +142,17 @@
         });
       } else if (!up || up.type !== 'AbsoluteArrangement') dropZone(slot, up && fixed(up) ? 'drop-in' : 'drop-before', before);
     });
-    project.parts.forEach(function (part) { // put the slots inside their boxes
+    Object.keys(kept).forEach(function (id) { if (!views[id]) { kept[id].view.stop(); delete kept[id]; } });
+    project.parts.forEach(function (part) { if (kept[part.id] && views[part.id].box) views[part.id].box.clear(); });
+    project.parts.forEach(function (part) { // put the slots inside their boxes, and the shapes on their maps
+      if (views[part.id] && views[part.id].feature && views[part.parent]) views[part.parent].box.join(views[part.id].feature);
       if (!slots[part.id]) return;
       if (views[part.parent]) { views[part.parent].box.add(slots[part.id], part.props); kids[part.parent] = true; }
       else root.append(slots[part.id]);
     });
     project.parts.forEach(function (part) {
       var view = views[part.id];
-      if (!view || !view.box) return;
+      if (!view || !view.box || !view.box.add || view.box.join) return;
       if (part.type === 'TableArrangement') freeCells(part).forEach(function (c) {
         var cell = h('div', { className: 'cell' });
         dropZone(cell, 'drop-in', function (e) { drop(e, part.id, null, c); });
@@ -151,13 +162,37 @@
     });
     if (!root.children.length) root.append(h('p', { className: 'empty', textContent: 'Your screen is empty. Click a part to add it here.' }));
     dropZone(root, '', function (e) { drop(e, null, null); });
-    // Redrawing must not jump a scrolling box back to its start.
-    var was = {};
-    $('phone-screen').querySelectorAll('.slot.holds').forEach(function (s) { was[s.dataset.id] = [s.firstChild.scrollLeft, s.firstChild.scrollTop]; });
     Object.keys(slots).forEach(function (id) { slots[id].dataset.id = id; });
     $('phone-screen').replaceChildren(root);
     Object.keys(was).forEach(function (id) { if (views[id]) { views[id].el.scrollLeft = was[id][0]; views[id].el.scrollTop = was[id][1]; } });
   }
+
+  /*
+   * Maps are slow to start, so the design view keeps them, and what is on them, between
+   * redraws. Only the settings that are different are sent to the map again.
+   */
+  var kept = {};
+  function keep(part) {
+    var k = kept[part.id];
+    if (k) Object.keys(part.props).forEach(function (key) {
+      if (k.was[key] !== part.props[key]) k.view.set(key, part.props[key]);
+    });
+    else k = kept[part.id] = { view: rt.create(part, null, { design: designMap }) };
+    k.was = Object.assign({}, part.props);
+    if (k.view.feature) k.view.feature.name = part.name;
+    if (k.view.el) rt.size(k.view.el, part.props);
+    return k.view;
+  }
+  var designMap = {
+    pick: function (id) { select(id); },
+    moved: function (id, props) { // a map or a marker was dragged on the phone
+      var part = partById(id);
+      if (!part || !kept[id]) return;
+      Object.assign(part.props, props); Object.assign(kept[id].was, props);
+      if (part.type !== 'Map') select(id); else if (selected === id) drawInspector();
+      changed();
+    }
+  };
 
   /* ---- layout boxes ---- */
   var grab = null; // where on a part the drag began
@@ -192,10 +227,18 @@
   }
   /* Where in an absolute box the pointer let go. */
   function spot(box, el, e) {
+    if (box.type === 'Map') return kept[box.id].view.box.at(e.clientX, e.clientY);
     if (box.type !== 'AbsoluteArrangement') return null;
     var r = el.getBoundingClientRect(), g = grab || { x: 0, y: 0 };
     var fit = function (n, most) { return Math.round(Math.max(0, Math.min(most - 20, n))); };
     return { left: fit(e.clientX - r.left - el.clientLeft - g.x, el.clientWidth), top: fit(e.clientY - r.top - el.clientTop - g.y, el.clientHeight) };
+  }
+  /* The nearest box, from this one outwards, that a part may go in. */
+  function boxFor(type, id) {
+    var box = partById(id);
+    while (box && !canHold(box.type, type)) box = partById(box.parent);
+    if (!box && PARTS[type].within) box = project.parts.find(function (p) { return p.screen === current && p.type === 'Map'; });
+    return box ? box.id : null;
   }
   /* Put a part into a box (or straight on the screen when there is no box). */
   function settle(part, boxId, where) {
@@ -238,7 +281,7 @@
   function removeScreen() {
     var ids = {}, id = current;
     project.parts.forEach(function (p) { if (p.screen === id) ids[p.id] = true; });
-    var test = function (b) { return b.getFieldValue('SCREEN') === id || ids[b.getFieldValue('PART')]; };
+    var test = function (b) { return b.getFieldValue('SCREEN') === id || ids[b.getFieldValue('PART')] || ids[b.getFieldValue('SHAPE')]; };
     if (!confirm('Remove the screen ' + screenById(id).name + ', its ' + Object.keys(ids).length + ' part(s) and the blocks that use them?')) return;
     dropBlocks(test);
     project.parts = project.parts.filter(function (p) { return !ids[p.id]; });
@@ -248,7 +291,14 @@
   }
   function drop(e, boxId, beforeId, where) {
     var d = e.dataTransfer.getData('text/plain').split(':'), part = partById(d[1]), next = partById(beforeId), box = partById(boxId);
-    if (d[0] === 'new' && Object.prototype.hasOwnProperty.call(PARTS, d[1])) add(d[1], beforeId, boxId || null, where);
+    var type = d[0] === 'new' ? d[1] : part && part.type;
+    if (!Object.prototype.hasOwnProperty.call(PARTS, type)) return;
+    if (box && !canHold(box.type, type) && !PARTS[type].invisible) { // a button dropped on a map goes in front of the map
+      where = null; next = box; boxId = boxFor(type, box.id); beforeId = next.id; box = partById(boxId);
+      while (next && next.parent !== (boxId || undefined)) next = partById(next.parent);
+      beforeId = next ? next.id : null;
+    }
+    if (d[0] === 'new') add(type, beforeId, boxId || null, where);
     if (d[0] !== 'part' || !part || part === next) return;
     if (box && family(part.id)[box.id]) return; // a box cannot go inside itself
     if (next && box && box.type === 'TableArrangement' && part.parent === box.id) { // swap two cells
@@ -266,19 +316,25 @@
   /* With no box given, use the selected box, or the box around the selected part. */
   function add(type, beforeId, boxId, where) {
     stop();
+    if (PARTS[type].within && !boxFor(type)) add('Map'); // it needs a map to go on
     var n = 1;
     while (project.parts.some(function (p) { return p.name === type + n; })) n++;
     var part = newPart(type, uid(), type + n);
     part.screen = current;
     var near = partById(selected);
-    if (boxId === undefined && near && near.screen === current) boxId = PARTS[near.type].box ? near.id : near.parent;
+    if (boxId === undefined && near && near.screen === current) boxId = near.id;
+    boxId = boxFor(type, boxId);
+    if (PARTS[type].within) {
+      var map = partById(boxId); if (map.type !== 'Map') map = partById(map.parent);
+      where = newShape(type, where ? where.latitude : map.props.latitude, where ? where.longitude : map.props.longitude, map.props.zoom);
+    }
     if (!PARTS[type].invisible) settle(part, boxId, where);
     project.parts.splice(beforeId ? project.parts.indexOf(partById(beforeId)) : project.parts.length, 0, part);
     selected = part.id; refresh(); changed();
   }
   function remove(id) {
     var ids = family(id), more = Object.keys(ids).length - 1;
-    var uses = function (b) { return !!ids[b.getFieldValue('PART')]; };
+    var uses = function (b) { return !!(ids[b.getFieldValue('PART')] || ids[b.getFieldValue('SHAPE')]); };
     var used = ws.getAllBlocks(false).filter(uses).length;
     var also = [more ? 'the ' + more + ' part(s) inside it' : '', used ? 'the ' + used + ' block(s) that use ' + (more ? 'them' : 'it') : ''].filter(Boolean);
     if (also.length && !confirm('Remove ' + partById(id).name + ' and ' + also.join(' and ') + '?')) return;
@@ -352,18 +408,19 @@
       return;
     }
     var name = nameField(part, project.parts, 40);
-    var place = project.screens.length > 1 && !PARTS[part.type].invisible ? [field({ label: 'On screen', kind: 'choice',
+    var onMap = !!PARTS[part.type].within;
+    var place = project.screens.length > 1 && !PARTS[part.type].invisible && !onMap ? [field({ label: 'On screen', kind: 'choice',
       options: project.screens.map(function (s) { return [s.name, s.id]; }) }, part.screen, function (v) {
       var ids = family(part.id); delete part.parent;
       project.parts.forEach(function (p) { if (ids[p.id]) p.screen = v; });
       current = v; select(part.id); changed();
     })] : [];
     var up = partById(part.parent), own = family(part.id);
-    var boxes = project.parts.filter(function (p) { return PARTS[p.type].box && p.screen === part.screen && !own[p.id]; });
+    var boxes = project.parts.filter(function (p) { return canHold(p.type, part.type) && p.screen === part.screen && !own[p.id]; });
     if (boxes.length && !PARTS[part.type].invisible) place.push(field({ label: 'Inside', kind: 'choice',
-      options: [['The screen', '']].concat(boxes.map(function (p) { return [p.name, p.id]; })) }, part.parent || '', function (v) { settle(part, v); select(part.id); changed(); }));
+      options: (onMap && up ? [] : [[onMap ? 'Nothing yet' : 'The screen', '']]).concat(boxes.map(function (p) { return [p.name, p.id]; })) }, part.parent || '', function (v) { settle(part, v); select(part.id); changed(); }));
     // Some settings only matter for an exact width or in one kind of box.
-    var shown = function (d) { return d.kind !== 'hidden' && (!d.only || d.only === part.props.width || (up && d.only === up.type)); };
+    var shown = function (d) { return d.kind !== 'hidden' && (!d.when || part.props[d.when[0]] === d.when[1]) && (!d.only || d.only === part.props.width || (up && d.only === up.type)); };
     var sideways = up && /^Horizontal/.test(up.type);
     var btn = function (text, fn) { return h('button', { className: 'btn', textContent: text, onclick: fn }); };
     box.replaceChildren(h('h2', { textContent: part.type }), h('div', { className: 'fields' }, [name].concat(place,
@@ -371,12 +428,13 @@
         return field(d, part.props[d.key], function (v) {
           part.props[d.key] = v; drawPhone(); changed();
           if (d.key === 'width') { drawInspector(); $('inspector').querySelector('[data-key=width] select').focus(); }
+          if (part.type === 'Map' && d.key === 'kind') { drawInspector(); $('inspector').querySelector('[data-key=kind] select').focus(); }
         });
-      }))), PARTS[part.type].box ? h('p', { className: 'hint', textContent: 'While this box is selected, the parts you click go inside it. Click the empty screen first to add outside it.' }) : '',
+      }))), PARTS[part.type].box ? h('p', { className: 'hint', textContent: part.type === 'Map' || onMap ? 'While this is selected, the markers and shapes you click go on it.' : 'While this box is selected, the parts you click go inside it. Click the empty screen first to add outside it.' }) : '',
       PARTS[part.type].note ? h('p', { className: 'hint', textContent: PARTS[part.type].note }) : '', h('div', { className: 'acts' }, [
         btn('Duplicate', function () { duplicate(part); })].concat(
-        up && fixed(up) ? [] : [btn(sideways ? 'Move left' : 'Move up', function () { move(part.id, -1); }), btn(sideways ? 'Move right' : 'Move down', function () { move(part.id, 1); })],
-        up ? [btn('Select its box', function () { select(up.id); })] : [],
+        (up && fixed(up)) || onMap ? [] : [btn(sideways ? 'Move left' : 'Move up', function () { move(part.id, -1); }), btn(sideways ? 'Move right' : 'Move down', function () { move(part.id, 1); })],
+        up ? [btn(onMap ? 'Select its map' : 'Select its box', function () { select(up.id); })] : [],
         [btn('Remove', function () { remove(part.id); })])));
   }
 
@@ -479,6 +537,10 @@
     if (e.data.Supertech === 'error') showError(String(e.data.message));
     if (e.data.Supertech === 'sense') sense(frame, e.data);
     if (e.data.Supertech === 'unsense' && senses[e.data.id]) { senses[e.data.id].stop(); delete senses[e.data.id]; drawPretend(); }
+    if (e.data.Supertech === 'file' && running) {
+      if (allowed.file === undefined) allowed.file = confirm('This app wants to save files on this device. Allow it for this run?');
+      if (allowed.file) download(String(e.data.name).replace(/[^\p{L}\p{N}. _-]/gu, '').replace(/(\.geojson)?$/, '.geojson'), String(e.data.text), 'application/geo+json');
+    }
     if (e.data.Supertech === 'save') { project.memory = project.memory || {}; project.memory[String(e.data.key)] = e.data.value; changed(); }
   });
 
@@ -556,6 +618,11 @@
     copies.forEach(function (c) { if (made[c.parent]) c.parent = made[c.parent]; });
     var main = copies.find(function (c) { return c.id === made[part.id]; }), up = partById(part.parent);
     if (up && up.type === 'TableArrangement') { delete main.parent; settle(main, up.id); }
+    if (PARTS[part.type].within && kept[part.id].view.feature.shift) { // put the copy beside the first one
+      var map = up; while (map && map.type !== 'Map') map = partById(map.parent);
+      var copy = rt.create(main, null, { design: designMap }).feature, by = 20 * 360 / 256 / Math.pow(2, map ? map.props.zoom : 13);
+      copy.shift(-by, by); Object.assign(main.props, copy.where());
+    }
     if (up && up.type === 'AbsoluteArrangement') { main.props.left += 20; main.props.top += 20; }
     project.parts.splice.apply(project.parts, [project.parts.indexOf(part) + 1, 0].concat(copies));
     selected = main.id; refresh(); changed();

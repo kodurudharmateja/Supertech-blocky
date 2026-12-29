@@ -21,10 +21,11 @@ To put it online, upload the whole folder to any static host (GitHub Pages, Netl
 | `js/components.js` | List of parts, their settings, events and actions |
 | `js/runtime.js` | Draws the parts and runs an app |
 | `js/sensors.js` | Reads the phone's sensors, camera, location and NFC |
+| `js/maps.js` | The map, its markers and shapes, and directions |
 | `js/blocks.js` | Makes the blocks and turns them into JavaScript |
 | `js/templates.js` | The five starter projects |
 | `css/base.css` | Colours and fonts for the whole site |
-| `vendor/` | Blockly 13.5.1 and ZXing 0.23.0 (Apache 2.0), Baloo 2 and Mukta fonts (OFL), with licences |
+| `vendor/` | Blockly 13.5.1 and ZXing 0.23.0 (Apache 2.0), MapLibre GL JS 5.24.2 (BSD), Baloo 2 and Mukta fonts (OFL), with licences |
 
 ## Learn the code in this order
 
@@ -64,6 +65,23 @@ The palette button, inspector and blocks appear by themselves.
 - `MagneticFieldSensor` and `LightSensor` only work in Chrome on Android with a setting turned on in `chrome://flags`. `NearField` needs Chrome on Android.
 - `BarcodeScanner` adds about 360 KB to an exported app, because the code reader goes inside it.
 - Location's street addresses use [Geoapify](https://www.geoapify.com/) with the app maker's own key. The key is readable inside an exported app, so limit it to your web address in Geoapify's settings.
+
+## Maps
+
+- `Marker`, `Circle`, `LineString`, `Polygon`, `Rectangle` and `FeatureCollection` have `within` in `js/components.js`, which lists the parts they can go inside. `canHold` there decides what fits in what.
+- `js/maps.js` keeps every shape as a "feature" and draws them all together. The builder keeps its maps between redraws, because a map is slow to start.
+- Places are latitude first. Only GeoJSON is longitude first.
+- Zoom numbers match App Inventor. MapLibre's own number is one lower.
+- An app with a map is about 1.2 MB, because MapLibre goes inside it. Maps need the internet and WebGL.
+
+| Service | Used for | Terms |
+|---|---|---|
+| [OpenFreeMap](https://openfreemap.org) | Roads | Free, no key, commercial use allowed. The credit on the map must stay |
+| [Terrain Tiles on AWS](https://registry.opendata.aws/terrain-tiles) | Hills on the terrain map | Open data, with credit |
+| [EOX Sentinel-2 cloudless 2016](https://maps.eox.at) | Aerial | Pictures are CC BY 4.0. EOX says its free tile service is for non-commercial apps, so use "My own link" in an app that earns money |
+| [openrouteservice](https://openrouteservice.org) | Directions | The app maker's own key, which can be read inside an exported app |
+
+OpenStreetMap's own tile server is not used: it needs each app to identify itself, and Play's locked frame cannot do that.
 
 ## What it does not do yet
 

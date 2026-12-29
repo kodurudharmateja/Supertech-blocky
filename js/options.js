@@ -41,7 +41,7 @@
 
   Object.keys(PARTS).forEach(function (type) {
     var def = PARTS[type];
-    if (!def.invisible) def.props = def.props.concat(special[type] || [], everyone);
+    if (!def.invisible && !def.within) def.props = def.props.concat(special[type] || [], everyone);
     if (events[type]) def.events = (def.events || []).concat(events[type]);
   });
 

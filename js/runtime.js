@@ -51,7 +51,8 @@ function SupertechRuntime() {
    *   apply (key, value) called when a property changes
    *   call  { methodName: function }  for action blocks
    *   stop  clean-up
-   *   box   { add, place } for layout boxes that hold other parts
+   *   box   { add, place } for layout boxes that hold other parts, { join } for maps
+   *   feature   for a marker or shape on a map, see maps.js
    */
   var parts = {
     HorizontalArrangement: function (p) { return box('horizontal', p); },
@@ -461,6 +462,11 @@ function SupertechRuntime() {
       } };
     }
   };
+  // The Map part and what goes on it are in maps.js. An app without maps does not have that file.
+  if (typeof SupertechMaps === 'function') {
+    var maps = SupertechMaps({ make: make, str: str, num: num, error: function (m) { host_error(m); } });
+    Object.assign(parts, maps.parts); CSS += maps.css;
+  }
   function tidy(v) { return Math.round(v * 100) / 100 || 0; } // two decimals, and never -0
   /* A sensor with an `on` setting. host.sense starts it and gives back a way to stop it. */
   function sensor(p, emit, host, kind, use, beat) {
@@ -558,6 +564,7 @@ function SupertechRuntime() {
     var props = Object.assign({}, part.props);
     var view = parts[part.type](props, emit || function () {}, host || {}, part.id);
     view.props = props;
+    if (view.feature) view.feature.name = part.name;
     var ready = false, out;
     if (view.el) size(view.el, props);
         // Extra settings and events from options.js
@@ -604,7 +611,7 @@ function SupertechRuntime() {
     }
     Object.keys(props).forEach(function (k) { set(k, props[k]); });
     ready = true;
-    out = { el: view.el, props: props, set: set, call: view.call || {}, stop: view.stop || function () {}, box: view.box, parent: null };
+    out = { el: view.el, props: props, set: set, call: view.call || {}, stop: view.stop || function () {}, box: view.box, feature: view.feature, parent: null };
     return out;
   }
 
@@ -647,6 +654,7 @@ function SupertechRuntime() {
     // A second pass, because a box can come after the parts inside it.
     project.parts.forEach(function (part) {
       var me = live[part.id], up = part.parent && live[part.parent];
+      if (me.feature && up && up.box && up.box.join) up.box.join(me.feature);
       if (!me.el) return;
       if (up && up.box) { me.parent = up.box; up.box.add(me.el, me.props); }
       else (roots[part.screen] || roots[project.screens[0].id]).append(me.el);
@@ -692,6 +700,7 @@ function SupertechPage(project, code, mode, saved) {
   var host = mode === 'preview'
     ? 'var mem=' + safe(saved || {}) + ';var host={load:function(k){return mem[k]},' +
       'save:function(k,v){mem[k]=v;parent.postMessage({Supertech:"save",key:k,value:v},"*")},' +
+      'file:function(name,text){parent.postMessage({Supertech:"file",name:name,text:text},"*")},' +
       'error:function(m,b){parent.postMessage({Supertech:"error",message:m,block:b},"*")},' +
       // The builder page runs the sensors, camera and location for us. See sensors.js.
       'sense:function(kind,options,cb){var id=++asked;live[id]=cb;parent.postMessage({Supertech:"sense",id:id,kind:kind,options:options},"*");' +
@@ -702,9 +711,15 @@ function SupertechPage(project, code, mode, saved) {
       'load:function(k){try{return JSON.parse(localStorage.getItem(pre+k))}catch(e){return null}},' +
       'save:function(k,v){try{localStorage.setItem(pre+k,JSON.stringify(v))}catch(e){}},' +
       'error:function(m){console.error(m)},' +
+      'file:function(name,text){var a=document.createElement("a");a.href=URL.createObjectURL(new Blob([text],{type:"application/geo+json"}));a.download=name;a.click();setTimeout(function(){URL.revokeObjectURL(a.href)},5000)},' +
       'sense:function(kind,options,cb){return sensors.start(kind,options,cb)}};var sensors=(' + SupertechSensors.toString() + ')(document.body);';
   if (mode === 'export' && project.parts.some(function (p) { return p.type === 'BarcodeScanner'; })) {
     host = '/* Barcode reader: @zxing/library, https://github.com/zxing-js/library, Apache License 2.0 */' + SupertechBarcodes.toString() + ';' + host;
+  }
+  var has = function (test) { return project.parts.some(function (p) { return PARTS[p.type] && test(p.type); }); };
+  if (has(function (t) { return PARTS[t].group === 'Maps'; })) host = SupertechMaps.toString() + ';' + host;
+  if (has(function (t) { return t === 'Map'; }) && typeof SupertechMapLibrary === 'function') {
+    host = '/*! MapLibre GL JS, https://github.com/maplibre/maplibre-gl-js, 3-Clause BSD licence */' + SupertechMapLibrary.toString() + ';' + host;
   }
   var title = project.name.replace(/&/g, '&amp;').replace(/</g, '&lt;');
   return '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">' +
