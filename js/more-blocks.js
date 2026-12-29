@@ -182,7 +182,7 @@ add('Logic', 'kind', 'kind of value of %1', [['A', ANY]], function (a) { return 
 /* ================= ANY PART: one block that works on every visible part ================= */
 function partField() {
 return new Blockly.FieldDropdown(function () {
-    var list = project ? project.parts.filter(function (p) { return PARTS[p.type] && !PARTS[p.type].invisible; }) : [];
+    var list = project ? project.parts.filter(function (p) { return PARTS[p.type] && !PARTS[p.type].invisible && !PARTS[p.type].within; }) : [];
     return list.length ? list.map(function (p) { return [p.name, p.id]; }) : [['(none)', 'none']];
 });
 }

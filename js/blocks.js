@@ -19,6 +19,15 @@ window.SupertechBlocks = (function () {
       return list.length ? list.map(function (p) { return [p.name, p.id]; }) : [['(none)', 'none']];
     });
   }
+  /* Every marker and shape on a map, for "distance to" blocks. */
+  function shapeMenu() {
+    return new Blockly.FieldDropdown(function () {
+      var list = project ? project.parts.filter(function (p) { return PARTS[p.type] && PARTS[p.type].within && !PARTS[p.type].box; }) : [];
+      return list.length ? list.map(function (p) { return [p.name, p.id]; }) : [['(none)', 'none']];
+    });
+  }
+  /* An action's starting value is text, a number, { menu: choices } or { shapes: true }. */
+  function isMenu(v) { return v !== null && typeof v === 'object'; }
   function screenMenu() {
     return new Blockly.FieldDropdown(function () {
       return project ? project.screens.map(function (s) { return [s.name, s.id]; }) : [['(none)', 'none']];
@@ -85,12 +94,15 @@ window.SupertechBlocks = (function () {
       define('call_' + type + '_' + m.key, function () {
         var self = this;
         this.appendDummyInput().appendField(partMenu(type), 'PART').appendField(m.label);
-        m.args.forEach(function (a) { self.appendValueInput(a[0]).appendField(a[1]); });
+        m.args.forEach(function (a) {
+          if (isMenu(a[2])) self.appendDummyInput().appendField(a[1]).appendField(a[2].shapes ? shapeMenu() : new Blockly.FieldDropdown(a[2].menu), a[2].shapes ? 'SHAPE' : a[0]);
+          else self.appendValueInput(a[0]).appendField(a[1]);
+        });
         this.setInputsInline(true); this.setColour(def.color);
         if (m.returns) this.setOutput(true);
         else { this.setPreviousStatement(true); this.setNextStatement(true); }
       }, function (b, g) {
-        var args = m.args.map(function (a) { return g.valueToCode(b, a[0], NONE) || q(a[2]); });
+        var args = m.args.map(function (a) { return isMenu(a[2]) ? q(b.getFieldValue(a[2].shapes ? 'SHAPE' : a[0])) : g.valueToCode(b, a[0], NONE) || q(a[2]); });
         var code = 'app.call(' + [q(b.getFieldValue('PART')), q(m.key)].concat(args).join(', ') + ')';
         return m.returns ? [code, CALL] : code + ';\n';
       });
@@ -126,7 +138,7 @@ window.SupertechBlocks = (function () {
       if (Blockly.Blocks['get_' + type]) items.push({ kind: 'block', type: 'get_' + type });
       (def.methods || []).forEach(function (m) {
         var inputs = {};
-        m.args.forEach(function (a) { inputs[a[0]] = shadow(a[2]); });
+        m.args.forEach(function (a) { if (!isMenu(a[2])) inputs[a[0]] = shadow(a[2]); });
         items.push({ kind: 'block', type: 'call_' + type + '_' + m.key, inputs: inputs });
       });
       (def.extraBlocks || []).forEach(function (t) { items.push({ kind: 'block', type: t }); });
