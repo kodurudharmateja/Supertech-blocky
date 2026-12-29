@@ -110,7 +110,7 @@ OpenStreetMap's own tile server is not used: it needs each app to identify itsel
 - Recordings, photos and picked files are `data:` links. They can go straight into a Picture, Music or Video part, or be sent with Web. Nothing is uploaded.
 - Recordings are MP4 where the browser can make it, and WebM elsewhere. Some iPhones cannot play WebM.
 - `SpeechRecognizer` works in Chrome, Safari and Samsung Internet. Where there is none, Play lets you type what the person says.
-- `Translator` uses [MyMemory](https://mymemory.translated.net/doc/spec.php): free, no key, about 5,000 letters a day for each internet address. The text is sent to that service.
+- `Translator` uses [MyMemory](https://mymemory.translated.net/doc/spec.php): free, no key, about 5,000 letters a day for each internet connection, so a school shares them. The text is sent to that service.
 - `WebViewer` cannot show websites that forbid it, read their titles or run JavaScript in them. All of that works in a page written in its own settings, which gets the same `window.AppInventor` as in App Inventor.
 
 ## Drawing and games
