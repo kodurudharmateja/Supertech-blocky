@@ -47,6 +47,9 @@ function SupertechRuntime() {
     '.pt-photo input{position:absolute;opacity:0;width:1px;height:1px}.pt-photo label:focus-within{outline:3px solid #c2185b}' +
     '.pt-video{display:block;width:100%;border-radius:10px;background:#1b1b3a;aspect-ratio:16/9}' +
     '.pt-stars button{border:0;background:none;font-size:36px;padding:0 4px;cursor:pointer}' +
+    '.pt-title{position:sticky;top:0;z-index:5;flex:0 0 calc(100% + 28px);margin:-14px -14px 4px;padding:12px 16px;color:#fff;font-weight:600;font-size:19px;overflow-wrap:anywhere}' +
+    '.pt-over{display:grid;place-items:center;align-content:center;gap:10px;min-height:100%;padding:24px;box-sizing:border-box;text-align:center;font:18px/1.4 system-ui,sans-serif;color:#1b1b3a}' +
+    '.pt-people{display:flex;gap:8px}.pt-people .pt-input{flex:1;min-width:0}.pt-app .pt-people button{flex:0 0 46px;min-height:46px;border:1.5px solid #8b8ba7;border-radius:10px;background:#fff;color:#1b1b3a;font:20px/1 system-ui,sans-serif;cursor:pointer}' +
     '.pt-notice{position:fixed;left:14px;right:14px;bottom:18px;background:#1b1b3a;color:#fff;border-radius:10px;padding:12px 14px;font:15px/1.4 system-ui,sans-serif;overflow-wrap:anywhere}';
 
   function str(v) { return v === undefined || v === null ? '' : String(v); }
@@ -74,8 +77,12 @@ function SupertechRuntime() {
       el.type = 'button';
       el.onclick = function () { emit('tap'); };
       return { el: el, apply: function (k, v) {
-        if (k === 'text') el.textContent = str(v);
-        if (k === 'fill') el.style.background = v;
+        if (k === 'text') { el.textContent = str(v); if (str(v)) el.removeAttribute('aria-label'); else el.setAttribute('aria-label', 'Button'); }
+        if (k === 'fill' || k === 'image') {
+          var src = p_src({ source: p.image });
+          el.style.background = p.fill; el.style.minHeight = src ? '90px' : '';
+          if (src) { el.style.backgroundImage = 'url("' + src.replace(/["\\\n\r]/g, encodeURIComponent) + '")'; el.style.backgroundSize = 'cover'; el.style.backgroundPosition = 'center'; }
+        }
         if (k === 'color') el.style.color = v;
       } };
     },
@@ -89,9 +96,11 @@ function SupertechRuntime() {
       } };
     },
     TextBox: function (p, emit) {
-      var el = make('input', 'pt-input');
+      var el = make(p.several ? 'textarea' : 'input', 'pt-input');
+      if (p.several) el.rows = 4;
       el.oninput = function () { p.text = el.value; emit('change'); };
       return { el: el, apply: function (k, v) {
+        if (k === 'locked') el.readOnly = !!v;
         if (k === 'text' && el.value !== str(v)) el.value = str(v);
         if (k === 'hint') { el.placeholder = str(v); el.setAttribute('aria-label', str(v) || 'Text'); }
       } };
@@ -455,6 +464,72 @@ function SupertechRuntime() {
             set('package', pack) + (cls && pack ? set('component', pack + '/' + cls) : '') + extras + 'end', true);
         }
       }, stop: function () { document.removeEventListener('visibilitychange', seen); if (link) link.stop(); link = null; } };
+    },
+    ContactPicker: function (p, emit, host) { return contacts(p, emit, host, { need: '' }); },
+    PhoneNumberPicker: function (p, emit, host) { return contacts(p, emit, host, { need: 'tel', one: true }); },
+    EmailPicker: function (p, emit, host, id) {
+      var el = make('div', 'pt-people'), i = make('input', 'pt-input'), pick = make('button'), list = make('datalist'), link = null;
+      i.type = 'email'; i.autocomplete = 'email'; i.multiple = false; list.id = 'people-' + id; i.setAttribute('list', list.id);
+      pick.type = 'button'; pick.textContent = '☺'; pick.setAttribute('aria-label', 'Choose from contacts');
+      el.append(i, pick, list);
+      function drop() { if (link) link.stop(); link = null; }
+      function caret(n) { i.focus(); i.type = 'text'; n = Math.max(0, Math.min(i.value.length, n)); i.setSelectionRange(n, n); } // an email box does not let us move the cursor
+      function write(v) { i.value = p.text = v; }
+      i.oninput = function () { p.text = i.value; emit('change'); };
+      i.onfocus = function () { emit('focus'); }; i.onblur = function () { i.type = 'email'; emit('leave'); };
+      i.onkeydown = function (e) { if (e.key === 'Enter') emit('enter'); };
+      function open() {
+        drop(); if (!host.link) return;
+        link = host.link('contact', { need: 'email' }, function (d) {
+          drop();
+          if (d.problem) { p.problem = d.problem; emit('fail'); return; }
+          if (!d.emails || !d.emails.length) { if (d.name) { p.problem = d.name + ' has no email address.'; emit('fail'); } return; }
+          p.person = str(d.name); write(d.emails[0]); emit('change');
+        });
+      }
+      pick.onclick = open;
+      return { el: el, apply: function (k, v) {
+        if (k === 'text' && i.value !== str(v)) i.value = str(v);
+        if (k === 'hint') { i.placeholder = str(v); i.setAttribute('aria-label', str(v) || 'Email'); }
+        if (k === 'contacts') pick.style.display = v ? '' : 'none';
+        if (k === 'people') list.replaceChildren.apply(list, rows(v).map(function (r) { // "Asha <asha@example.com>" or just the address
+          var m = /^(.*?)[\s,<]*([^\s,<>]+@[^\s,<>]+)>?\s*$/.exec(r), o = make('option'); o.value = m ? m[2] : r.trim(); if (m && m[1].trim()) o.label = o.textContent = m[1].trim(); return o;
+        }));
+      }, call: { open: open, focus: function () { i.focus(); }, cursor: function (where) { caret(where === 'start' ? 0 : i.value.length); }, cursorAt: function (n) { caret(Math.round(num(n, 1)) - 1); } }, stop: drop };
+    },
+    PhoneCall: function (p, emit, host) { return away(p, emit, host, { call: function (go) { var n = dial(p.number); if (n) go('tel:' + encodeURIComponent(n).replace(/%2B/g, '+').replace(/%2C/g, ',')); } }); },
+    Texting: function (p, emit, host) {
+      return away(p, emit, host, { send: function (go) {
+        var all = str(p.number).split(/[,;\n]/).filter(function (x) { return x.trim(); }).map(dial); if (!all.length) dial(''); if (!all.length || all.indexOf('') >= 0) return;
+        var body = encodeURIComponent(str(p.message)), apple = /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent);
+        // Apple and Android write this link in different ways.
+        go(apple && all.length > 1 ? 'sms:/open?addresses=' + all.join(',') + '&body=' + body : 'sms:' + all.join(',') + (apple ? '&body=' : '?body=') + body);
+      } });
+    },
+    Sharing: function (p, emit, host) {
+      var link = null;
+      function drop() { if (link) link.stop(); link = null; }
+      function go(kind, options) {
+        drop();
+        link = host.link(kind, options, function (d) {
+          drop();
+          if (d.problem) { p.problem = d.problem; emit('fail'); return; }
+          p.problem = ''; emit(d.copied ? 'copied' : d.shared ? 'shared' : 'closed');
+        });
+      }
+      function file(v, text) { // a photo or recording, or the name of a file that a File part saved
+        v = str(v); var name = str(p.name).trim();
+        if (!/^data:/.test(v)) {
+          var words = shelf(host, 'file', '').get(v.split('/').map(function (s) { return s.trim(); }).filter(Boolean).join('/'));
+          if (words === undefined) { p.problem = 'There is no file called "' + v.slice(0, 80) + '".'; emit('fail'); return; }
+          name = name || v; v = 'data:text/plain;base64,' + btoa(unescape(encodeURIComponent(str(words))));
+        }
+        go('share', { file: v, name: name, text: str(text) });
+      }
+      return { apply: function () {}, call: {
+        message: function (text) { go('share', { text: str(text) }); }, file: function (v) { file(v, ''); }, both: file,
+        copy: function (text) { go('copy', { text: str(text) }); }
+      }, stop: drop };
     },
     AccelerometerSensor: function (p, emit, host) {
       var usual = null, last = 0, beat = pace(p, emit);
@@ -1015,6 +1090,48 @@ function SupertechRuntime() {
     beat.stop = function () { clearTimeout(timer); timer = null; };
     return beat;
   }
+  /* ContactPicker and PhoneNumberPicker: a button that opens the contacts. See social.js. */
+  function contacts(p, emit, host, want) {
+    var el = make('button', 'pt-btn'), link = null; el.type = 'button';
+    function drop() { if (link) link.stop(); link = null; }
+    function open() {
+      drop(); emit('before');
+      link = host.link('contact', want, function (d) {
+        drop();
+        if (d.problem) { p.problem = d.problem; emit('fail'); return; }
+        if (d.closed) { emit('closed'); return; }
+        if (want.need === 'tel' && !(d.phones || []).length) { p.problem = str(d.name) + ' has no phone number.'; emit('fail'); return; }
+        p.problem = ''; p.name = str(d.name); p.phones = d.phones || []; p.emails = d.emails || []; p.picture = str(d.picture);
+        p.phone = str(p.phones[0]); p.email = str(p.emails[0]); emit('pick');
+      });
+    }
+    el.onclick = open;
+    return { el: el, call: { open: open }, stop: drop, apply: function (k, v) {
+      if (k === 'text') el.textContent = str(v);
+      if (k === 'fill') el.style.background = v;
+      if (k === 'color') el.style.color = v;
+    } };
+  }
+  function dial(v) { // people write numbers with spaces, dashes and brackets
+    var n = str(v).replace(/[\s().\-\u2010-\u2015]/g, '');
+    if (/^\+?[0-9*#,;]*[0-9][0-9*#,;]*$/.test(n)) return n;
+    host_error(n ? '"' + str(v) + '" is not a phone number.' : 'Give a phone number first.'); return '';
+  }
+  /* PhoneCall and Texting: open the phone's own app, and notice when the person comes back. */
+  function away(p, emit, host, calls) {
+    var link = null, gone = 0, out = {};
+    function seen() { if (document.hidden) { if (gone) gone = 2; } else if (gone === 2) { gone = 0; emit('back'); } }
+    document.addEventListener('visibilitychange', seen);
+    function go(url) {
+      if (link) link.stop(); gone = 0;
+      link = host.link('open', { url: url }, function (d) {
+        if (d.problem) { p.problem = d.problem; emit('fail'); return; }
+        p.problem = ''; gone = document.hidden ? 2 : 1; emit('opened');
+      });
+    }
+    Object.keys(calls).forEach(function (k) { out[k] = function () { calls[k](go); }; });
+    return { apply: function () {}, call: out, stop: function () { document.removeEventListener('visibilitychange', seen); if (link) link.stop(); link = null; } };
+  }
   function count(v) { return Math.min(50, Math.max(1, Math.round(num(v, 1)))); }
   function box(kind, p) {
     var el = make('div', 'pt-box pt-' + kind), kids = [], table = kind === 'table', absolute = kind === 'absolute';
@@ -1114,6 +1231,14 @@ function SupertechRuntime() {
     node.classList.add('pt-' + (/^(half|auto|px)$/.test(p.width) ? p.width : 'full'));
     if (p.width === 'px') node.style.setProperty('--wide', Math.max(1, num(p.wide, 120)) + 'px');
   }
+  /* The coloured bar with the screen's title, if the app has one. */
+  function title(project, screen) {
+    if (!project.app || !project.app.bar) return null;
+    var e = make('div', 'pt-title'), c = parseInt(str(project.app.barColor).slice(1), 16) || 0;
+    e.textContent = str(screen.title) || screen.name; e.style.background = project.app.barColor;
+    if ((c >> 16) * 0.3 + (c >> 8 & 255) * 0.59 + (c & 255) * 0.11 > 160) e.style.color = '#1b1b3a'; // dark words on a light bar
+    return e;
+  }
   function p_src(p) {
     var s = str(p.source);
     return /^(https?:|data:image\/)/i.test(s) ? s : '';
@@ -1155,7 +1280,7 @@ function SupertechRuntime() {
       on('dblclick', function () { emit && emit('double'); });
       on('focus', function () { emit && emit('focus'); });
       on('blur', function () { emit && emit('leave'); });
-      if (part.type === 'TextBox') on('keydown', function (e) { if (e.key === 'Enter' && emit) emit('enter'); });
+      if (part.type === 'TextBox' && !props.several) on('keydown', function (e) { if (e.key === 'Enter' && emit) emit('enter'); });
       if (part.type === 'Label' || part.type === 'Picture') on('click', function () { emit && emit('tap'); });
     }
     function restyle(k, v) {
@@ -1198,9 +1323,23 @@ function SupertechRuntime() {
   function run(project, code, mount, host) {
     var live = {}, handlers = {}, steps = 0, depth = 0, roots = {}, moved = false;
     var at = null, tell = host.error; // `at` is the block that is running now
+    var kinds = {}, titles = {}, over = false, refused = '';
+    var here = { id: project.screens[0].id, value: '' }, under = [], from = { name: '', value: '' }; // the open screen, and the ones it was opened from
+    var sums = Object.create(Math); // blocks use this as Math, so "set random seed" changes nothing else
     var watching = {}; // charts hear about events in the part their data comes from
+    var outer = host;
+    function notice(kind, cb) { // tells the "when a permission is refused" block
+      return function (d) {
+        cb(d);
+        if (!d || !(d.refused || / not allowed/.test(str(d.problem)))) return;
+        refused = { place: 'location', scan: 'camera', video: 'camera', nfc: 'NFC', sound: 'microphone', speech: 'microphone', contact: 'contacts' }[kind] || (/^(wire|ble|open|share|copy)$/.test(kind) ? kind : 'sensors');
+        fire('screen', 'denied');
+      };
+    }
     host = Object.assign({}, host, {
       error: function (m) { tell(m, at); },
+      sense: host.sense && function (kind, options, cb) { return outer.sense(kind, options, notice(kind, cb)); },
+      link: host.link && function (kind, options, cb) { return outer.link(kind, options, notice(kind, cb)); },
       part: function (id) { return live[id] || null; },
       watch: function (id, fn) { (watching[id] = watching[id] || []).push(fn); return function () { watching[id] = watching[id].filter(function (f) { return f !== fn; }); }; }
     });
@@ -1209,19 +1348,21 @@ function SupertechRuntime() {
     project.screens.forEach(function (s) {
       var r = roots[s.id] = make('div', 'pt-app');
       r.style.background = s.fill; r.style.display = 'none';
+      if (titles[s.id] = title(project, s)) r.append(titles[s.id]);
       mount.append(r);
     });
 
     function fire(id, event) {
+      if (over) return false;
       if (!depth) steps = 0;
       depth++;
-      var list = handlers[id + '.' + event] || [];
-      list.forEach(function (fn) {
-        try { fn(); } catch (err) { host.error(err.message); }
+      var list = handlers[id + '.' + event] || [], every = live[id] && kinds[live[id].type + '.' + event] || [];
+      list.concat(every).forEach(function (fn) {
+        try { fn(id, !list.length); } catch (err) { host.error(err.message); }
       });
       if (depth === 1) at = null;
       depth--;
-      return list.length > 0;
+      return list.length + every.length > 0;
     }
     function show(id, quiet) {
       if (!roots[id]) throw new Error('A block points to a screen that no longer exists.');
@@ -1229,6 +1370,60 @@ function SupertechRuntime() {
       Object.keys(roots).forEach(function (k) { roots[k].style.display = k === id ? '' : 'none'; });
       moved = true; scrollTo(0, 0);
       if (!quiet) fire('screen:' + id, 'open');
+    }
+    /* Screens lie on top of each other, like cards. Going to one that is already underneath takes the others off. */
+    function open(id, value) {
+      if (!roots[id]) throw new Error('A block points to a screen that no longer exists.');
+      var i = under.findIndex(function (s) { return s.id === id; });
+      if (i >= 0) { here = under[i]; under.length = i; }
+      else if (here.id !== id) { under.push(here); here = { id: id, value: '' }; }
+      if (value !== undefined) here.value = copy(value);
+      later(); show(id);
+    }
+    function copy(v) { return v !== null && typeof v === 'object' ? JSON.parse(JSON.stringify(v)) : v; }
+    function close(value) {
+      if (!under.length) { quit(); return; }
+      from = { name: screen(here.id).name, value: value === undefined ? '' : copy(value) };
+      here = under.pop(); later();
+      show(here.id, true); fire('screen:' + here.id, 'return');
+    }
+    function screen(id) { return project.screens.find(function (s) { return s.id === id; }); }
+    function halt() { over = true; removeEventListener('popstate', popped); document.removeEventListener('click', later); Object.keys(live).forEach(function (id) { live[id].stop(); }); Object.keys(roots).forEach(function (id) { roots[id].remove(); }); }
+    function quit() {
+      if (over) return;
+      halt(); document.querySelectorAll('dialog').forEach(function (d) { d.remove(); });
+      if (host.quit) { host.quit(); return; }
+      var end = make('div', 'pt-over'), words = make('div'), again = make('button', 'pt-input');
+      words.textContent = project.name + ' is closed. You can close this page.'; again.type = 'button'; again.textContent = 'Open it again'; again.style.width = 'auto';
+      again.onclick = function () { location.reload(); };
+      end.append(words, again); mount.append(end);
+      window.close(); // browsers only allow this for installed apps and pages that another page opened
+    }
+    function back() { // the phone's Back button
+      if (over) return;
+      if ((handlers['screen:' + here.id + '.back'] || []).length) fire('screen:' + here.id, 'back');
+      else if (under.length) close();
+      else if (host.quit) quit();
+    }
+    /*
+     * In an exported app the Back button goes back in the browser's history. So keep one extra
+     * step there for each screen underneath, and one if this screen has a "when Back is pressed" block.
+     */
+    var extra = 0, quiet = false, timer = null;
+    function want() { return under.length + ((handlers['screen:' + here.id + '.back'] || []).length ? 1 : 0); }
+    function later() { if (!host.back && !timer && !over) timer = setTimeout(level, 0); }
+    function level() {
+      timer = null;
+      if (over || quiet) return;
+      try {
+        if (extra > want()) { quiet = true; var n = extra - want(); extra = want(); history.go(-n); }
+        while (extra < want()) { history.pushState({ app: 1 }, ''); extra++; }
+      } catch (e) { /* no history here */ }
+    }
+    function popped() {
+      if (quiet) { quiet = false; later(); return; }
+      if (!extra) return;
+      extra--; back(); later();
     }
     function need(id) {
       if (!live[id]) throw new Error('A block points to a part that no longer exists.');
@@ -1254,12 +1449,40 @@ function SupertechRuntime() {
         var v = need(id).props[key];
         return typeof v === 'string' && v !== '' && String(Number(v)) === v ? Number(v) : v;
       },
+      any: function (type, event, fn) { (kinds[type + '.' + event] = kinds[type + '.' + event] || []).push(fn); },
+      one: function (id, type) { // for blocks that work on any part of a type
+        if (!live[id] || live[id].type !== type) throw new Error('This block needs a ' + type + '. Give it “the part ' + type + '1”, or an item from “list of every ' + type + '”.');
+        return id;
+      },
+      every: function (type) { return project.parts.filter(function (p) { return p.type === type; }).map(function (p) { return p.id; }); },
+      nameOf: function (id) { var p = project.parts.find(function (x) { return x.id === id; }); return p ? p.name : ''; },
+      all: { all: 'every item' }, // the "every item" step of a path
+      run: function (fn, list) { // a stored function
+        if (typeof fn !== 'function') throw new Error('This block needs a stored function.');
+        if (!Array.isArray(list)) throw new Error('The inputs of a stored function must be a list.');
+        if (fn.length !== list.length) throw new Error('This function needs ' + fn.length + ' input(s), and it got ' + list.length + '.');
+        app.step(); return fn.apply(null, list);
+      },
+      seed: function (n) { // the same seed always gives the same "random" numbers
+        n = Math.floor(num(n, 0)) >>> 0;
+        sums.random = function () {
+          n = n + 0x6D2B79F5 >>> 0; var t = Math.imul(n ^ n >>> 15, 1 | n);
+          t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296;
+        };
+      },
+      close: close, quit: quit,
+      screen: function (what) {
+        if (what === 'text') return new URLSearchParams(location.search).get('start') || '';
+        return { start: here.value, result: from.value, closed: from.name, denied: refused, name: screen(here.id).name, version: project.app ? str(project.app.version) : '' }[what];
+      },
+      title: function (id, words) { if (titles[id]) titles[id].textContent = str(words); },
       set: function (id, key, value) { need(id).set(key, value); },
       call: function (id, method) { return need(id).call[method].apply(null, [].slice.call(arguments, 2)); },
-      show: function (id) { show(id); },
+      show: open,
       at: function (id) { at = id; },
       later: function (seconds, fn) {
         setTimeout(function () {
+          if (over) return;
           steps = 0;
           try { fn(); } catch (err) { host.error(err.message); }
         }, Math.max(0, num(seconds, 1)) * 1000);
@@ -1267,16 +1490,39 @@ function SupertechRuntime() {
       // Called inside every loop, so a loop that never ends cannot freeze the page.
       step: function () { if (++steps > 200000) throw new Error('Stopped: a loop ran too many times.'); }
     };
-    try { new Function('app', code)(app); } catch (err) { host.error(err.message); }
+    try { new Function('app', 'Math', code)(app, sums); } catch (err) { host.error(err.message); }
     var first = project.screens[0].id;
     show(first, true);
     moved = false;
     fire('screen', 'start');
-    if (!moved) show(first);
-    return { stop: function () { Object.keys(live).forEach(function (id) { live[id].stop(); }); Object.keys(roots).forEach(function (id) { roots[id].remove(); }); } };
+    if (!moved && !over) show(first);
+    if (host.back) host.back(back);
+    else { addEventListener('popstate', popped); document.addEventListener('click', later); later(); } // browsers only count steps made after a tap
+    return { stop: halt };
   }
 
-  return { css: CSS, create: create, run: run, size: size };
+  return { css: CSS, create: create, run: run, size: size, title: title };
+}
+
+/*
+ * Makes an exported app feel like an app: it can be put on the home screen with its own
+ * icon, and it asks the person to turn the phone if it only fits one way. Copied into the app.
+ */
+function SupertechShell(o) {
+  if (/^https?:$/.test(location.protocol)) {
+    var link = document.createElement('link'), at = location.href.split(/[?#]/)[0]; link.rel = 'manifest';
+    link.href = 'data:application/manifest+json,' + encodeURIComponent(JSON.stringify({ name: o.name, short_name: o.name.slice(0, 20), id: at, start_url: at, scope: at, display: 'standalone', orientation: o.turn,
+      background_color: '#ffffff', theme_color: o.color, icons: o.icon ? [{ src: o.icon, sizes: '192x192', type: 'image/png' }] : [] }));
+    document.head.append(link);
+  }
+  var way = screen.orientation;
+  if (o.turn === 'any' || !way || !way.type || !matchMedia('(pointer: coarse)').matches) return;
+  var cover = document.createElement('div');
+  cover.style.cssText = 'position:fixed;inset:0;z-index:2147483647;display:none;place-items:center;padding:24px;background:#1b1b3a;color:#fff;font:600 20px/1.4 system-ui,sans-serif;text-align:center';
+  cover.textContent = o.turn === 'landscape' ? 'Please turn your phone sideways.' : 'Please turn your phone upright.'; cover.setAttribute('role', 'alert');
+  function check() { cover.style.display = way.type.indexOf(o.turn) === 0 ? 'none' : 'grid'; }
+  document.body.append(cover); check(); way.addEventListener('change', check);
+  if (way.lock) way.lock(o.turn).catch(function () { /* only installed apps may do this */ });
 }
 
 /* Make a complete HTML page that runs a project. mode: 'preview' or 'export'. */
@@ -1289,6 +1535,7 @@ function SupertechPage(project, code, mode, saved) {
       'save:function(k,v){var n=JSON.stringify(v).length-(k in mem?JSON.stringify(mem[k]).length:0);if(n>0&&used+n>2e6)return false;used+=n;mem[k]=v;parent.postMessage({Supertech:"save",key:k,value:v},"*");return true},' +
       'forget:function(k){if(!(k in mem))return;used-=JSON.stringify(mem[k]).length;delete mem[k];parent.postMessage({Supertech:"forget",key:k},"*")},keys:function(){return Object.keys(mem)},' +
       'file:function(name,text,type){parent.postMessage({Supertech:"file",name:name,text:text,type:type},"*")},' +
+      'quit:function(){parent.postMessage({Supertech:"quit"},"*")},back:function(cb){addEventListener("message",function(e){if(e.source===parent&&e.data&&e.data.SupertechBack)cb()})},' +
       'error:function(m,b){parent.postMessage({Supertech:"error",message:m,block:b},"*")},' +
       // The builder page reads shared Google Sheets for us. See storage.js.
       'sheet:function(url,cb){var id=++asked;live[id]=function(d){delete live[id];cb(d)};parent.postMessage({Supertech:"sheet",id:id,url:url},"*")},' +
@@ -1308,16 +1555,25 @@ function SupertechPage(project, code, mode, saved) {
       'error:function(m){console.error(m)},' +
       'file:function(name,text,type){var a=document.createElement("a");a.href=URL.createObjectURL(new Blob([text],{type:type||"application/geo+json"}));a.download=name;a.click();setTimeout(function(){URL.revokeObjectURL(a.href)},5000)},' +
       'sense:function(kind,options,cb){return sensors.start(kind,options,cb)},' +
-      'link:function(kind,options,cb){return(/^(video|sound|speech)$/.test(kind)?media:links).start(kind,options,cb)}};var sensors=(' + SupertechSensors.toString() + ')(document.body);';
+      'link:function(kind,options,cb){return(/^(video|sound|speech)$/.test(kind)?media:/^(contact|share|copy)$/.test(kind)?social:links).start(kind,options,cb)}};var sensors=(' + SupertechSensors.toString() + ')(document.body);';
   if (mode === 'export' && project.parts.some(function (p) { return p.type === 'BarcodeScanner'; })) {
     host = '/* Barcode reader: @zxing/library, https://github.com/zxing-js/library, Apache License 2.0 */' + SupertechBarcodes.toString() + ';' + host;
   }
   var has = function (test) { return project.parts.some(function (p) { return PARTS[p.type] && test(p.type); }); };
-  if (mode === 'export' && has(function (t) { return /^(BluetoothClient|BluetoothLE|Serial|ActivityStarter)$/.test(t); })) {
+  if (mode === 'export' && has(function (t) { return /^(BluetoothClient|BluetoothLE|Serial|ActivityStarter|PhoneCall|Texting)$/.test(t); })) {
     host += 'var links=(' + SupertechLinks.toString() + ')(document.body);';
   }
   if (mode === 'export' && has(function (t) { return /^(Camcorder|SoundRecorder|SpeechRecognizer)$/.test(t); })) {
     host += 'var media=(' + SupertechMedia.toString() + ')(document.body);';
+  }
+  if (mode === 'export' && has(function (t) { return /^(ContactPicker|PhoneNumberPicker|EmailPicker|Sharing)$/.test(t); })) {
+    host += 'var social=(' + SupertechSocial.toString() + ')(document.body);';
+  }
+  var app = Object.assign({}, project.app), head = '', icon = /^data:image\/png;base64,[\w+/=]+$/.test(app.icon) ? app.icon : '', paint = /^#[0-9a-f]{6}$/i.test(app.barColor) ? app.barColor : '#c2185b';
+  if (mode === 'export') {
+    if (icon) head += '<link rel="icon" href="' + icon + '"><link rel="apple-touch-icon" href="' + icon + '">';
+    if (app.bar) head += '<meta name="theme-color" content="' + paint + '">';
+    host += '(' + SupertechShell.toString() + ')(' + safe({ name: project.name, icon: icon, turn: /^(portrait|landscape)$/.test(app.turn) ? app.turn : 'any', color: app.bar ? paint : '#ffffff' }) + ');';
   }
   if (has(function (t) { return /^(Sketchpad|Ball|ImageSprite)$/.test(t); })) host = SupertechGames.toString() + ';' + host;
   if (has(function (t) { return /^(Chart|ChartData2D|Trendline|Regression|AnomalyDetection)$/.test(t); })) host = SupertechCharts.toString() + ';' + host;
@@ -1328,7 +1584,7 @@ function SupertechPage(project, code, mode, saved) {
   }
   var title = project.name.replace(/&/g, '&amp;').replace(/</g, '&lt;');
   return '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">' +
-    '<meta name="viewport" content="width=device-width,initial-scale=1"><title>' + title + '</title>' +
+    '<meta name="viewport" content="width=device-width,initial-scale=1"><title>' + title + '</title>' + head +
     '<style>html,body{margin:0;height:100%}' + SupertechRuntime().css + '</style></head><body><script>' +
     host + 'var rt=(' + SupertechRuntime.toString() + ')();' +
     'rt.run(' + safe(project) + ',' + safe(code) + ',document.body,host);' +

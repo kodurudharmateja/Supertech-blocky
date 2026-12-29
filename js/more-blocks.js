@@ -10,6 +10,8 @@
 *   function  what the block does. It is copied into the finished app, so it must not
 *             use anything from outside itself, except `app`.
 *   'do'      write this only for blocks that do something and give no answer back
+*   { as: 'name', op: 'add' }   for blocks that share one function, which gets 'add' first
+* big-blocks.js has more blocks made this way, and the ones that change size.
 */
 (function () {
 var gen = javascript.javascriptGenerator, Order = javascript.Order;
@@ -25,7 +27,7 @@ return typeof v === 'number' ? { shadow: { type: 'math_number', fields: { NUM: v
 function shelve(cat, type, inputs) {
 (extra[cat] = extra[cat] || []).push(inputs ? { kind: 'block', type: type, inputs: inputs } : { kind: 'block', type: type });
 }
-function add(cat, name, words, inputs, fn, isDo) {
+function add(cat, name, words, inputs, fn, isDo, share) {
 var type = 'kit_' + name, start = {};
 inputs.forEach(function (i) { if (typeof i[1] === 'number' || typeof i[1] === 'string') start[i[0]] = starter(i[1]); });
 Blockly.Blocks[type] = { init: function () {
@@ -36,11 +38,11 @@ Blockly.Blocks[type] = { init: function () {
     this.jsonInit(json);
 } };
 gen.forBlock[type] = function (b, g) {
-    var f = g.provideFunction_('kit_' + name, ['var ' + g.FUNCTION_NAME_PLACEHOLDER_ + ' = ' + fn.toString() + ';']);
-    var code = f + '(' + inputs.map(function (i) {
+    var called = 'kit_' + (share ? share.as : name), f = g.provideFunction_(called, ['var ' + g.FUNCTION_NAME_PLACEHOLDER_ + ' = ' + fn.toString() + ';']);
+    var code = f + '(' + (share ? [JSON.stringify(share.op)] : []).concat(inputs.map(function (i) {
     if (Array.isArray(i[1])) return JSON.stringify(b.getFieldValue(i[0]));
     return g.valueToCode(b, i[0], Order.NONE) || (i[1] === LIST ? '[]' : i[1] === RECORD ? '{}' : i[1] === ANY ? '""' : JSON.stringify(i[1]));
-    }).join(', ') + ')';
+    })).join(', ') + ')';
     return isDo ? code + ';\n' : [code, Order.FUNCTION_CALL];
 };
 shelve(cat, type, start);
@@ -177,7 +179,7 @@ add('Logic', 'inrange', '%1 is between %2 and %3', [['A', 5], ['B', 1], ['C', 10
 add('Logic', 'isempty', '%1 is empty', [['A', ANY]], function (a) { return a === undefined || a === null || (Array.isArray(a) ? !a.length : typeof a === 'object' ? !Object.keys(a).length : String(a).trim() === ''); });
 add('Logic', 'onlyone', 'only one of %1 and %2 is true', [['A', ANY], ['B', ANY]], function (a, b) { return !!a !== !!b; });
 add('Logic', 'chance', 'true %1 percent of the time', [['A', 50]], function (p) { return Math.random() * 100 < p; });
-add('Logic', 'kind', 'kind of value of %1', [['A', ANY]], function (a) { return Array.isArray(a) ? 'list' : a === null || a === undefined ? 'nothing' : typeof a === 'object' ? 'record' : typeof a === 'boolean' ? 'true or false' : typeof a === 'number' ? 'number' : 'text'; });
+add('Logic', 'kind', 'kind of value of %1', [['A', ANY]], function (a) { return Array.isArray(a) ? 'list' : a === null || a === undefined ? 'nothing' : typeof a === 'object' ? 'record' : typeof a === 'boolean' ? 'true or false' : typeof a === 'number' ? 'number' : typeof a === 'function' ? 'stored function' : 'text'; });
 
 /* ================= ANY PART: one block that works on every visible part ================= */
 function partField() {
@@ -239,12 +241,14 @@ stock('Lists', ['lists_create_empty', ['lists_repeat', { NUM: starter(5) }], 'li
 /* Put everything into the builder's side menu. */
 var use = SupertechBlocks.use, toolbox = SupertechBlocks.toolbox;
 SupertechBlocks.use = function (p) { project = p; use(p); };
+SupertechBlocks.kit = { add: add, custom: custom, stacks: stacks, starter: starter, menu: menu, colours: colours, LIST: LIST, RECORD: RECORD, ANY: ANY };
+var after = { 'Local variables': 'Variables', 'Stored functions': 'Functions' }; // these go just below the ones they belong with
 SupertechBlocks.toolbox = function () {
 var box = toolbox();
 Object.keys(extra).forEach(function (name) {
     var cat = box.contents.find(function (c) { return c.name === name; });
     if (cat) cat.contents = cat.contents.concat(extra[name]);
-    else box.contents.splice(box.contents.findIndex(function (c) { return c.name === 'Variables'; }), 0, { kind: 'category', name: name, colour: colours[name], contents: extra[name] });
+    else box.contents.splice(box.contents.findIndex(function (c) { return c.name === (after[name] || 'Variables'); }) + (after[name] ? 1 : 0), 0, { kind: 'category', name: name, colour: colours[name], contents: extra[name] });
 });
 return box;
 };

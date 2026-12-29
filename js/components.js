@@ -54,6 +54,13 @@
     ['number, 4 bytes', 'u32'], ['number, 4 bytes, can be below 0', 'i32'], ['decimal number', 'f32']] };
   var numbers = { menu: values.menu.slice(1).concat([values.menu[0]]) }; // most devices give numbers
 
+  /* Shared by ContactPicker and PhoneNumberPicker. */
+  function picker(text) {
+    return [{ key: 'text', label: 'Text', kind: 'text', value: text }, { key: 'fill', label: 'Button colour', kind: 'color', value: '#6a1b9a' }, { key: 'color', label: 'Text colour', kind: 'color', value: '#ffffff' },
+      read('name', 'Name', ''), read('phone', 'Phone number', ''), read('email', 'Email', ''), read('phones', 'List of phone numbers', ''), read('emails', 'List of emails', ''), read('picture', 'Picture', ''), read('problem', 'Problem', ''), width, visible];
+  }
+  var pickerEvents = [['before', 'is about to open'], ['pick', 'has a person chosen'], ['closed', 'is closed without choosing'], ['fail', 'has a problem']];
+
   /* Shared by the parts that go on a map. */
   var onMap = ['Map', 'FeatureCollection'];
   var words = [
@@ -507,6 +514,47 @@
       events: [['opened', 'opens the other app'], ['back', 'sees the person come back'], ['fail', 'cannot open it']],
       methods: [{ key: 'start', label: 'start', args: [] }, { key: 'open', label: 'open', args: [['url', 'link', 'https://']] }]
     },
+    /* Social. How each one works is in social.js. A web page cannot read contacts, calls or messages by itself. */
+    ContactPicker: {
+      group: 'Social', about: 'Picks a person from contacts', color: '#6A1B9A', icon: '☻',
+      note: 'Opens the phone’s contacts in Chrome on Android. Other browsers do not allow it, so there the person types the details. The app only gets the person they choose.',
+      props: picker('Choose a person'), events: pickerEvents, methods: [{ key: 'open', label: 'open', args: [] }]
+    },
+    PhoneNumberPicker: {
+      group: 'Social', about: 'Picks a phone number from contacts', color: '#6A1B9A', icon: '☏',
+      note: 'Like ContactPicker, but the person must have a phone number. If they have more than one, the app asks which.',
+      props: picker('Choose a phone number'), events: pickerEvents, methods: [{ key: 'open', label: 'open', args: [] }]
+    },
+    EmailPicker: {
+      group: 'Social', about: 'Suggests emails while typing', color: '#6A1B9A', icon: '@',
+      note: 'A web page cannot search the contacts while someone types. It suggests the people you list here, and the ☺ button opens the contacts.',
+      props: [{ key: 'text', label: 'Text', kind: 'text', value: '' }, { key: 'hint', label: 'Hint', kind: 'text', value: 'Type an email' },
+        { key: 'people', label: 'Suggest these (one per line, such as Asha <asha@example.com>)', kind: 'long', value: '' },
+        { key: 'contacts', label: 'Show the contacts button', kind: 'bool', value: true }, read('person', 'Name of the chosen person', ''), read('problem', 'Problem', ''), width, visible],
+      events: [['change', 'is changed'], ['enter', 'has Enter pressed'], ['focus', 'is selected'], ['leave', 'is left'], ['fail', 'has a problem']],
+      methods: [{ key: 'open', label: 'open the contacts', args: [] }, { key: 'focus', label: 'select it, ready to type', args: [] },
+        { key: 'cursor', label: 'move the cursor to the', args: [['where', '', { menu: [['start', 'start'], ['end', 'end']] }]] }, { key: 'cursorAt', label: 'move the cursor before letter', args: [['n', '', 1]] }]
+    },
+    PhoneCall: {
+      group: 'Social', about: 'Starts a phone call', color: '#6A1B9A', icon: '✆', invisible: true,
+      note: 'Opens the phone’s own call screen with the number filled in. The person presses call. A web page cannot call by itself, or notice calls that come in or end.',
+      props: [{ key: 'number', label: 'Phone number', kind: 'text', value: '' }, read('problem', 'Problem', '')],
+      events: [['opened', 'opens the call screen'], ['back', 'sees the person come back'], ['fail', 'cannot open it']], methods: [{ key: 'call', label: 'call the number', args: [] }]
+    },
+    Texting: {
+      group: 'Social', about: 'Writes a text message', color: '#6A1B9A', icon: '✉', invisible: true,
+      note: 'Opens the phone’s own message app with the message filled in. The person presses send. A web page cannot send by itself, or receive messages. For more than one number, put commas between them.',
+      props: [{ key: 'number', label: 'Phone number', kind: 'text', value: '' }, { key: 'message', label: 'Message', kind: 'long', value: '' }, read('problem', 'Problem', '')],
+      events: [['opened', 'opens the message app'], ['back', 'sees the person come back'], ['fail', 'cannot open it']], methods: [{ key: 'send', label: 'write the message', args: [] }]
+    },
+    Sharing: {
+      group: 'Social', about: 'Shares words and files with other apps', color: '#6A1B9A', icon: '⤴', invisible: true,
+      note: 'Share a photo, a drawing, a recording, a file from a FilePicker, or the name of a file that a File part saved. Where a browser cannot share, the app offers copy, email, WhatsApp or save. “Copy” puts words on the clipboard.',
+      props: [{ key: 'name', label: 'Name for shared files', kind: 'text', value: '' }, read('problem', 'Problem', '')],
+      events: [['shared', 'has shared'], ['closed', 'is closed without sharing'], ['copied', 'has copied words'], ['fail', 'has a problem']],
+      methods: [{ key: 'message', label: 'share message', args: [['text', '', 'Hello']] }, { key: 'file', label: 'share file', args: [['file', '', 'notes.txt']] },
+        { key: 'both', label: 'share file', args: [['file', '', 'notes.txt'], ['text', 'with message', 'Hello']] }, { key: 'copy', label: 'copy', args: [['text', '', 'Hello']] }]
+    },
     /* Sensors. `note` is shown under the settings. How each one is read is in sensors.js. */
     AccelerometerSensor: {
       group: 'Sensors', about: 'Feels shaking and movement', color: '#33691E', icon: '≋', invisible: true,
@@ -875,7 +923,7 @@
     return out;
   };
 
-  window.PART_GROUPS = ['Basics', 'Layout', 'Choices', 'Media', 'Drawing and games', 'Maps', 'Sensors', 'Connectivity', 'Charts', 'Data science', 'Storage', 'Helpers'];
+  window.PART_GROUPS = ['Basics', 'Layout', 'Choices', 'Media', 'Drawing and games', 'Maps', 'Sensors', 'Social', 'Connectivity', 'Charts', 'Data science', 'Storage', 'Helpers'];
   // For new sets of data on a chart. Neighbours stay easy to tell apart for colour-blind people. charts.js has the same list.
   window.CHART_COLOURS = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'];
 
@@ -912,11 +960,15 @@
     return parts;
   };
 
+  /* Settings for the whole app. An older project gets these. */
+  window.APP_SETTINGS = { icon: '', version: '1.0', turn: 'any', bar: false, barColor: '#c2185b' };
+
   /* Older projects had one screen. Return a copy that has a list of screens. */
   window.upgradeProject = function (p) {
     var out = Object.assign({}, p);
     if (!out.screens) out.screens = [{ id: 'home', name: 'Home', fill: p.screen ? p.screen.fill : '#ffffff' }];
     delete out.screen;
+    out.app = Object.assign({}, APP_SETTINGS, p.app);
     out.parts = fixParents(p.parts.map(function (part) {
       return Object.assign({}, part, { screen: part.screen || out.screens[0].id });
     }));

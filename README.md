@@ -28,10 +28,14 @@ To put it online, upload the whole folder to any static host (GitHub Pages, Netl
 | `js/charts.js` | Charts, trend lines, best fit and unusual numbers |
 | `js/storage.js` | Files, tables, Google Sheets and web databases |
 | `js/sheet-script.js` | The script an app maker puts in a Google Sheet so an app can write to it |
+| `js/social.js` | Picks contacts, shares things and copies words |
 | `js/blocks.js` | Makes the blocks and turns them into JavaScript |
+| `js/more-blocks.js` | Many small blocks, each one line |
+| `js/big-blocks.js` | Blocks that change size or hold other blocks, and matrices |
+| `js/backpack.js` | The Backpack, blocks as pictures, and joining two projects |
 | `js/templates.js` | The five starter projects |
 | `css/base.css` | Colours and fonts for the whole site |
-| `vendor/` | Blockly 13.5.1 and ZXing 0.23.0 (Apache 2.0), MapLibre GL JS 5.24.2 (BSD), Baloo 2 and Mukta fonts (OFL), with licences |
+| `vendor/` | Blockly 13.5.1, its multiline text field 13.5.1 and ZXing 0.23.0 (Apache 2.0), MapLibre GL JS 5.24.2 (BSD), Baloo 2 and Mukta fonts (OFL), with licences |
 
 ## Learn the code in this order
 
@@ -143,8 +147,39 @@ OpenStreetMap's own tile server is not used: it needs each app to identify itsel
 - `TinyWebDB` needs a service that allows other pages to use it (CORS).
 - Anyone who has an exported app can find its database address, sheet script and token.
 
+## Blocks
+
+- For a simple block, copy a line in `js/more-blocks.js`. The function is copied into the app, so it can only use `app` and its own inputs.
+- Names such as `item` in "new list from" exist only inside their block. They are real JavaScript parameters, or `let` names in local variables.
+- A matrix is a list of rows, so list blocks work on it. Places count from 1.
+- A path is text such as `people.1.name`, or a list. `*` means every item.
+- "Any part of a type" blocks take a part as a value: "the part Button1", or an item of "list of every Button".
+- "Set random seed" changes only the numbers that blocks get.
+
+## Screens
+
+- Screens lie on top of each other. Going to a screen that is already underneath takes the others off. "Close this screen" goes back one, and closes the app on the first one.
+- In an exported app, the phone's Back button closes a screen. Browsers only count steps made after a tap.
+- "Start text from the web link" reads `my-app.html?start=hello`.
+- `project.app` holds the settings for the whole app: icon, version, way it turns, title bar. `SupertechShell` in `js/runtime.js` uses them in an exported app.
+
+## Social
+
+- `ContactPicker` opens the real contacts only in Chrome on Android, at an https address. Elsewhere the person types the details.
+- `PhoneCall` and `Texting` open the phone's own app with everything filled in, and the person presses the button there.
+- `Sharing` uses the phone's share list. Without one, it offers copy, email, WhatsApp or save.
+
+## Backpack, pictures and joining
+
+- The Backpack is kept in this browser. Blocks bring the parts they use.
+- A picture of blocks is a PNG with its blocks in an `iTXt` chunk. Apps that shrink pictures remove it.
+- Joining copies everything with new ids, and gives a number to names that are taken.
+
 ## What it does not do yet
 
+- Calling or sending a message without the person, noticing calls, and receiving messages: browsers do not allow these. Searching the contacts while someone types, and opening a contact's page, do not work either.
+- "Close screen with plain text", which gives text back to another Android app.
+- Trying an app live on a phone, and extensions made by other people.
 - Keeping changes to a web database while the phone is offline.
 - Accounts and cloud saving. Projects are kept in the visitor's browser; this needs a server and database.
 - Android APK or iOS builds. Export makes a web page. A wrapper such as Capacitor is a common next step.
