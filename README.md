@@ -21,6 +21,7 @@ To put it online, upload the whole folder to any static host (GitHub Pages, Netl
 | `js/components.js` | List of parts, their settings, events and actions |
 | `js/runtime.js` | Draws the parts and runs an app |
 | `js/sensors.js` | Reads the phone's sensors, camera, location and NFC |
+| `js/links.js` | Talks to Bluetooth devices, USB boards and other apps |
 | `js/maps.js` | The map, its markers and shapes, and directions |
 | `js/blocks.js` | Makes the blocks and turns them into JavaScript |
 | `js/templates.js` | The five starter projects |
@@ -52,7 +53,7 @@ The palette button, inspector and blocks appear by themselves.
 ## Screens and newer parts
 
 - A project has a list of `screens`. Every part has a `screen` id. Old projects are upgraded by `upgradeProject` in `js/components.js`.
-- **Web** can only read sites that allow it (CORS). `answer part named main.temp` reads inside a JSON answer.
+- **Web** can only use sites that allow it (CORS). `answer part named main.temp` reads inside a JSON or XML answer.
 - **Location**, the camera and NFC ask before each run in the builder. Exported apps need an https address for it on most phones.
 - **Photo** shrinks pictures to 800 pixels. Nothing is uploaded.
 
@@ -65,6 +66,24 @@ The palette button, inspector and blocks appear by themselves.
 - `MagneticFieldSensor` and `LightSensor` only work in Chrome on Android with a setting turned on in `chrome://flags`. `NearField` needs Chrome on Android.
 - `BarcodeScanner` adds about 360 KB to an exported app, because the code reader goes inside it.
 - Location's street addresses use [Geoapify](https://www.geoapify.com/) with the app maker's own key. The key is readable inside an exported app, so limit it to your web address in Geoapify's settings.
+
+## Connectivity
+
+- `js/links.js` does the connecting, like `sensors.js`: exported apps have their own copy, and Play sends the builder `link` and `linksend` messages. `host.link(kind, options, callback)` gives back `{ send, stop }`.
+- Browsers show their own list of devices, and only after a tap. If a block connects without a tap, a "Choose a device" button appears.
+- When there is no device, Play offers a **pretend** one, which shows what the app sends and can send words back.
+
+| Part | Works in |
+|---|---|
+| `Web`, `ActivityStarter` | Every browser. Opening an app by its package name needs Chrome on Android |
+| `BluetoothLE` | Chrome and Edge on computers, Chrome and Samsung Internet on Android |
+| `BluetoothClient` | Chrome and Edge on computers, Chrome 138 or later on Android. Pair the device first |
+| `Serial` | Chrome, Edge and Firefox 151 or later on computers, Chrome 148 or later on Android |
+
+- Bluetooth and serial do not work on iPhones. Exported apps need an https address for them.
+- A web page may only use the Bluetooth services it names before connecting. Common ones are listed as `common` in `js/links.js`. Others go in the part's "Services to use".
+- In Web, "Send data as: Form" sends a photo the way an upload form does, in a field called `file`. Other settings send only the photo itself.
+- Headers and keys can be read by anyone who opens an exported app.
 
 ## Maps
 
@@ -87,7 +106,7 @@ OpenStreetMap's own tile server is not used: it needs each app to identify itsel
 
 - Accounts and cloud saving. Projects are kept in the visitor's browser; this needs a server and database.
 - Android APK or iOS builds. Export makes a web page. A wrapper such as Capacitor is a common next step.
-- Bluetooth. Proximity, air pressure, temperature and humidity: browsers do not share these sensors.
+- Acting as a Bluetooth server, scanning for Bluetooth devices without asking, and getting a result back from another app: browsers do not allow these. Proximity, air pressure, temperature and humidity: browsers do not share these sensors.
 
 ## Studying MIT App Inventor
 
